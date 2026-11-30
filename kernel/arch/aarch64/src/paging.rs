@@ -152,9 +152,13 @@ pub fn required_table_capacity(mappings: &[PageMapping]) -> Result<usize, Paging
 pub fn build_page_tables(
     tables: &mut [[u64; ENTRIES_PER_TABLE]],
     table_physical_addresses: &[u64],
+    table_levels: &mut [u8],
     mappings: &[PageMapping],
 ) -> Result<usize, PagingError> {
-    if tables.is_empty() || tables.len() != table_physical_addresses.len() {
+    if tables.is_empty()
+        || tables.len() != table_physical_addresses.len()
+        || tables.len() != table_levels.len()
+    {
         return Err(PagingError::EmptyTablePool);
     }
     for (index, address) in table_physical_addresses.iter().enumerate() {
@@ -171,6 +175,8 @@ pub fn build_page_tables(
     for table in tables.iter_mut() {
         table.fill(0);
     }
+    table_levels.fill(u8::MAX);
+    table_levels[0] = 0;
 
     let mut used = 1usize;
     for mapping in mappings {
@@ -197,17 +203,35 @@ pub fn build_page_tables(
             for slot in indexes.iter().take(3) {
                 let entry = tables[parent][*slot];
                 if entry & VALID != 0 {
+                    if entry & PAGE_DESCRIPTOR == 0
+                        || entry & !(OUTPUT_ADDRESS_MASK | VALID | PAGE_DESCRIPTOR) != 0
+                    {
+                        return Err(PagingError::InvalidTablePool);
+                    }
                     let child_address = entry & OUTPUT_ADDRESS_MASK;
-                    parent = table_physical_addresses[..used]
+                    let child = table_physical_addresses[..used]
                         .iter()
                         .position(|address| *address == child_address)
                         .ok_or(PagingError::InvalidTablePool)?;
+                    let expected_level = table_levels[parent]
+                        .checked_add(1)
+                        .filter(|level| *level <= 3)
+                        .ok_or(PagingError::InvalidTableTopology)?;
+                    if table_levels[child] != expected_level {
+                        return Err(PagingError::InvalidTableTopology);
+                    }
+                    parent = child;
                 } else {
                     if used == tables.len() {
                         return Err(PagingError::TablePoolExhausted);
                     }
                     let child = used;
+                    let child_level = table_levels[parent]
+                        .checked_add(1)
+                        .filter(|level| *level <= 3)
+                        .ok_or(PagingError::InvalidTableTopology)?;
                     used += 1;
+                    table_levels[child] = child_level;
                     tables[parent][*slot] =
                         table_physical_addresses[child] | VALID | PAGE_DESCRIPTOR;
                     parent = child;
@@ -220,7 +244,7 @@ pub fn build_page_tables(
             tables[parent][leaf_slot] = leaf;
         }
     }
-    validate_page_table_topology(tables, table_physical_addresses, used)?;
+    validate_page_table_topology(tables, table_physical_addresses, table_levels, used)?;
     Ok(used)
 }
 
@@ -233,11 +257,18 @@ pub fn build_page_tables(
 pub fn validate_page_table_topology(
     tables: &[[u64; ENTRIES_PER_TABLE]],
     table_physical_addresses: &[u64],
+    table_levels: &[u8],
     used_table_count: usize,
 ) -> Result<(), PagingError> {
     if used_table_count == 0
         || used_table_count > tables.len()
         || tables.len() != table_physical_addresses.len()
+        || tables.len() != table_levels.len()
+        || table_levels[0] != 0
+        || table_levels[..used_table_count].iter().any(|level| *level > 3)
+        || table_levels[used_table_count..]
+            .iter()
+            .any(|level| *level != u8::MAX)
     {
         return Err(PagingError::InvalidTableTopology);
     }
@@ -252,6 +283,7 @@ pub fn validate_page_table_topology(
     }
 
     for (parent, table) in tables.iter().take(used_table_count).enumerate() {
+        let level = table_levels[parent];
         for entry in table {
             if entry & VALID == 0 {
                 if *entry != 0 {
@@ -259,39 +291,46 @@ pub fn validate_page_table_topology(
                 }
                 continue;
             }
-            if entry & ACCESS_FLAG != 0 {
-                let allowed_leaf_bits = OUTPUT_ADDRESS_MASK
-                    | VALID
-                    | PAGE_DESCRIPTOR
-                    | (0b111 << ATTR_INDEX_SHIFT)
-                    | (0b11 << 6)
-                    | INNER_SHAREABLE
-                    | ACCESS_FLAG
-                    | PXN
-                    | UXN;
-                let access_permissions = entry & (0b11 << 6);
-                if entry & !allowed_leaf_bits != 0
-                    || entry & PAGE_DESCRIPTOR == 0
-                    || entry & INNER_SHAREABLE != INNER_SHAREABLE
-                    || entry & UXN == 0
-                    || (access_permissions != 0 && access_permissions != AP_EL1_READ_ONLY)
-                    || (access_permissions == 0 && entry & PXN == 0)
+
+            if level < 3 {
+                // At levels 0-2, a valid descriptor with bit[1] set is a
+                // table descriptor. Block descriptors are unsupported here.
+                // Do not use leaf-only attributes (such as AF) to classify it.
+                if entry & PAGE_DESCRIPTOR == 0
+                    || entry & !(OUTPUT_ADDRESS_MASK | VALID | PAGE_DESCRIPTOR) != 0
                 {
+                    return Err(PagingError::InvalidTableTopology);
+                }
+                let child_address = entry & OUTPUT_ADDRESS_MASK;
+                let child = table_physical_addresses[..used_table_count]
+                    .iter()
+                    .position(|address| *address == child_address)
+                    .ok_or(PagingError::InvalidTableTopology)?;
+                if child <= parent || table_levels[child] != level + 1 {
                     return Err(PagingError::InvalidTableTopology);
                 }
                 continue;
             }
-            if entry & PAGE_DESCRIPTOR == 0
-                || entry & !(OUTPUT_ADDRESS_MASK | VALID | PAGE_DESCRIPTOR) != 0
+
+            // At level 3, bit[1] identifies a 4 KiB page descriptor.
+            let allowed_leaf_bits = OUTPUT_ADDRESS_MASK
+                | VALID
+                | PAGE_DESCRIPTOR
+                | (0b111 << ATTR_INDEX_SHIFT)
+                | (0b11 << 6)
+                | INNER_SHAREABLE
+                | ACCESS_FLAG
+                | PXN
+                | UXN;
+            let access_permissions = entry & (0b11 << 6);
+            if entry & !allowed_leaf_bits != 0
+                || entry & PAGE_DESCRIPTOR == 0
+                || entry & ACCESS_FLAG == 0
+                || entry & INNER_SHAREABLE != INNER_SHAREABLE
+                || entry & UXN == 0
+                || (access_permissions != 0 && access_permissions != AP_EL1_READ_ONLY)
+                || (access_permissions == 0 && entry & PXN == 0)
             {
-                return Err(PagingError::InvalidTableTopology);
-            }
-            let child_address = entry & OUTPUT_ADDRESS_MASK;
-            let child = table_physical_addresses[..used_table_count]
-                .iter()
-                .position(|address| *address == child_address)
-                .ok_or(PagingError::InvalidTableTopology)?;
-            if child <= parent {
                 return Err(PagingError::InvalidTableTopology);
             }
         }
@@ -303,10 +342,12 @@ pub fn validate_page_table_topology(
         .skip(1)
     {
         let mut references = 0usize;
-        for table in tables.iter().take(used_table_count) {
+        for (parent, table) in tables.iter().take(used_table_count).enumerate() {
+            if table_levels[parent] == 3 {
+                continue;
+            }
             for entry in table {
                 if entry & VALID != 0
-                    && entry & ACCESS_FLAG == 0
                     && entry & PAGE_DESCRIPTOR != 0
                     && entry & OUTPUT_ADDRESS_MASK == *child_address
                 {
@@ -334,6 +375,48 @@ pub fn validate_page_table_topology(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn build_page_tables(
+        tables: &mut [[u64; ENTRIES_PER_TABLE]],
+        addresses: &[u64],
+        mappings: &[PageMapping],
+    ) -> Result<usize, PagingError> {
+        let mut levels = [u8::MAX; 8];
+        super::build_page_tables(tables, addresses, &mut levels[..tables.len()], mappings)
+    }
+
+    fn validate_page_table_topology(
+        tables: &[[u64; ENTRIES_PER_TABLE]],
+        addresses: &[u64],
+        used: usize,
+    ) -> Result<(), PagingError> {
+        let mut levels = [u8::MAX; 8];
+        if tables.len() > levels.len() || used == 0 || used > tables.len() {
+            return Err(PagingError::InvalidTableTopology);
+        }
+        levels[0] = 0;
+        for parent in 0..used {
+            let level = levels[parent];
+            if level >= 3 {
+                continue;
+            }
+            for entry in &tables[parent] {
+                if entry & VALID == 0 || entry & PAGE_DESCRIPTOR == 0 {
+                    continue;
+                }
+                let child_address = entry & OUTPUT_ADDRESS_MASK;
+                if let Some(child) = addresses[..used]
+                    .iter()
+                    .position(|address| *address == child_address)
+                {
+                    if child > parent && levels[child] == u8::MAX {
+                        levels[child] = level + 1;
+                    }
+                }
+            }
+        }
+        super::validate_page_table_topology(tables, addresses, &levels[..tables.len()], used)
+    }
 
     fn table_index(addresses: &[u64], entry: u64) -> usize {
         addresses
@@ -629,6 +712,26 @@ mod tests {
             Err(PagingError::InvalidTableTopology)
         );
     }
+    #[test]
+    fn rejects_leaf_like_descriptor_at_intermediate_level() {
+        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 1];
+        let addresses = [0x1000];
+        let levels = [0u8];
+        tables[0][0] = 0x9000
+            | VALID
+            | PAGE_DESCRIPTOR
+            | (1 << ATTR_INDEX_SHIFT)
+            | AP_EL1_READ_ONLY
+            | INNER_SHAREABLE
+            | ACCESS_FLAG
+            | UXN;
+
+        assert_eq!(
+            super::validate_page_table_topology(&tables, &addresses, &levels, 1),
+            Err(PagingError::InvalidTableTopology)
+        );
+    }
+
     #[test]
     fn rejects_leaf_descriptors_with_out_of_range_output_address() {
         let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
