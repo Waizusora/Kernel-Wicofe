@@ -265,7 +265,9 @@ pub fn validate_page_table_topology(
         || tables.len() != table_physical_addresses.len()
         || tables.len() != table_levels.len()
         || table_levels[0] != 0
-        || table_levels[..used_table_count].iter().any(|level| *level > 3)
+        || table_levels[..used_table_count]
+            .iter()
+            .any(|level| *level > 3)
         || table_levels[used_table_count..]
             .iter()
             .any(|level| *level != u8::MAX)
