@@ -230,10 +230,7 @@ pub fn validate_page_table_topology(
                 continue;
             }
             if entry & (WRITABLE | NO_EXECUTE) != WRITABLE {
-                if entry
-                    & !(PHYSICAL_ADDRESS_MASK | PRESENT | WRITABLE | NO_EXECUTE)
-                    != 0
-                {
+                if entry & !(PHYSICAL_ADDRESS_MASK | PRESENT | WRITABLE | NO_EXECUTE) != 0 {
                     return Err(PagingError::InvalidTableTopology);
                 }
                 continue;
@@ -538,7 +535,10 @@ mod tests {
             writable: false,
             executable: true,
         };
-        assert_eq!(build_page_tables(&mut tables, &addresses, &[mapping]), Ok(4));
+        assert_eq!(
+            build_page_tables(&mut tables, &addresses, &[mapping]),
+            Ok(4)
+        );
 
         let indexes = page_table_indices(mapping.virtual_start).unwrap();
         let pdpt = table_index(&addresses, tables[0][indexes[0]]);
