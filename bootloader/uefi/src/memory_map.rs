@@ -487,6 +487,39 @@ pub fn apply_memory_reservations_in_place(
         }
     }
 
+    // Preflight the complete output capacity before changing the caller's map.
+    // A later reservation must never leave earlier splits partially applied.
+    let mut required_growth = 0usize;
+    for reservation in reservations {
+        let reservation_end = reservation
+            .physical_start
+            .checked_add(reservation.length)
+            .ok_or(ReservationError::AddressOverflow)?;
+        let containing = regions.iter().take(region_count).find(|region| {
+            let Some(region_end) = region.physical_start.checked_add(region.length) else {
+                return false;
+            };
+            reservation.physical_start >= region.physical_start && reservation_end <= region_end
+        }).ok_or(ReservationError::NotContainedInLoaderMemory)?;
+
+        let region_end = containing
+            .physical_start
+            .checked_add(containing.length)
+            .ok_or(ReservationError::AddressOverflow)?;
+        let prefix_growth = usize::from(reservation.physical_start != containing.physical_start);
+        let suffix_growth = usize::from(reservation_end != region_end);
+        required_growth = required_growth
+            .checked_add(prefix_growth)
+            .and_then(|growth| growth.checked_add(suffix_growth))
+            .ok_or(ReservationError::OutputTooSmall)?;
+    }
+    let required_count = region_count
+        .checked_add(required_growth)
+        .ok_or(ReservationError::OutputTooSmall)?;
+    if required_count > regions.len() {
+        return Err(ReservationError::OutputTooSmall);
+    }
+
     let mut count = region_count;
     for reservation in reservations {
         let reservation_end = reservation
@@ -1142,6 +1175,21 @@ mod reservation_tests {
             apply_memory_reservations_in_place(&mut regions, 4, &[]),
             Err(ReservationError::OutputTooSmall)
         );
+
+        // The first reservation fits and would split the map, but the second
+        // would exceed capacity. Failure must leave the original map untouched.
+        let original = [region(0x1000, 12, memory_kind::BOOTLOADER_RECLAIM, 0),
+            MemoryRegion::default(), MemoryRegion::default()];
+        let mut undersized = original;
+        let multiple = [
+            reservation(0x2000, 1, memory_kind::KERNEL),
+            reservation(0x8000, 1, memory_kind::BOOT_INFO),
+        ];
+        assert_eq!(
+            apply_memory_reservations_in_place(&mut undersized, 1, &multiple),
+            Err(ReservationError::OutputTooSmall)
+        );
+        assert_eq!(undersized, original);
     }
 
     #[test]
