@@ -440,7 +440,10 @@ impl<'a> BitmapFrameAllocator<'a> {
             {
                 return Err(BitmapAllocatorError::FrameNotUsable);
             }
-            if frames[..position].iter().any(|previous| previous.start == frame.start) {
+            if frames[..position]
+                .iter()
+                .any(|previous| previous.start == frame.start)
+            {
                 return Err(BitmapAllocatorError::DuplicateFrame);
             }
             let index = self.index_of_frame(frame.start)?;
@@ -804,7 +807,10 @@ mod tests {
 
         let first = allocator.allocate_frame().unwrap();
         let second = allocator.allocate_frame().unwrap();
-        assert_eq!(allocator.validate_allocated_frames(&[first, second]), Ok(()));
+        assert_eq!(
+            allocator.validate_allocated_frames(&[first, second]),
+            Ok(())
+        );
         assert_eq!(
             allocator.validate_allocated_frames(&[first, first]),
             Err(BitmapAllocatorError::DuplicateFrame)
