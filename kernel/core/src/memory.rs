@@ -318,9 +318,7 @@ impl<'a> BitmapFrameAllocator<'a> {
             .ok_or(BitmapAllocatorError::AddressOverflow)?;
         if bitmap_storage.start % core::mem::align_of::<u64>() as u64 != 0
             || bitmap_storage.length < bitmap_bytes
-            || !reservations.iter().any(|range| {
-                range.start <= bitmap_storage.start && range.end() >= bitmap_storage.end()
-            })
+            || !range_is_non_usable(regions, bitmap_storage.start, bitmap_storage.end())
         {
             return Err(BitmapAllocatorError::BitmapStorageNotReserved);
         }
@@ -464,6 +462,31 @@ impl<'a> BitmapFrameAllocator<'a> {
     }
 }
 
+fn range_is_non_usable(regions: &[MemoryRegion], start: u64, end: u64) -> bool {
+    if start >= end {
+        return false;
+    }
+
+    let mut cursor = start;
+    for region in regions {
+        let region_end = match region.physical_start.checked_add(region.length) {
+            Some(value) => value,
+            None => return false,
+        };
+        if region_end <= cursor {
+            continue;
+        }
+        if region.physical_start > cursor || region.kind == memory_kind::USABLE {
+            return false;
+        }
+        cursor = region_end.min(end);
+        if cursor == end {
+            return true;
+        }
+    }
+    false
+}
+
 fn usable_frame_count(regions: &[MemoryRegion]) -> Result<usize, BitmapAllocatorError> {
     let mut total = 0usize;
     for region in regions {
@@ -575,10 +598,8 @@ mod tests {
         let words = BitmapFrameAllocator::required_words(&map).unwrap();
         assert_eq!(words, 1);
         let mut bitmap = [0u64; 1];
-        let storage = PhysicalRange::new(0xf000, 8).unwrap();
-        let reservations = [storage];
-        let mut allocator =
-            BitmapFrameAllocator::new(&map, &reservations, storage, &mut bitmap).unwrap();
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let mut allocator = BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
 
         assert_eq!(allocator.frame_count(), 4);
         assert_eq!(allocator.free_count(), 4);
@@ -596,9 +617,12 @@ mod tests {
 
     #[test]
     fn bitmap_allocator_keeps_reserved_frames_unavailable() {
-        let map = [region(0x4000, 0x3000, memory_kind::USABLE)];
-        let storage = PhysicalRange::new(0xf000, 8).unwrap();
-        let reservations = [PhysicalRange::new(0x5001, 1).unwrap(), storage];
+        let map = [
+            region(0x4000, 0x3000, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+        ];
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let reservations = [PhysicalRange::new(0x5001, 1).unwrap()];
         let mut bitmap = [0u64; 1];
         let mut allocator =
             BitmapFrameAllocator::new(&map, &reservations, storage, &mut bitmap).unwrap();
@@ -615,13 +639,16 @@ mod tests {
 
     #[test]
     fn reservation_manager_ranges_exclude_frames_from_bitmap_allocator() {
-        let map = [region(0x4000, 0x4000, memory_kind::USABLE)];
+        let map = [
+            region(0x4000, 0x4000, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+        ];
         let empty = PhysicalRange::new(0, 1).unwrap();
         let mut storage = [empty; 2];
         let mut manager = ReservationManager::new(&mut storage);
         manager.reserve(0x5000, 0x1000).unwrap();
         manager.reserve(0x7001, 1).unwrap();
-        let storage = manager.reserve(0xf000, 8).unwrap();
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
 
         let mut bitmap = [0u64; 1];
         let mut allocator =
@@ -640,10 +667,8 @@ mod tests {
             region(0x8000, 0x1000, memory_kind::RESERVED),
         ];
         let mut bitmap = [0u64; 1];
-        let storage = PhysicalRange::new(0xf000, 8).unwrap();
-        let reservations = [storage];
-        let mut allocator =
-            BitmapFrameAllocator::new(&map, &reservations, storage, &mut bitmap).unwrap();
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let mut allocator = BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
         let frame = allocator.allocate_frame().unwrap();
 
         allocator.free_frame(frame).unwrap();
@@ -663,13 +688,16 @@ mod tests {
 
     #[test]
     fn bitmap_allocator_rejects_insufficient_metadata() {
-        let map = [region(0x4000, 0x4_1000, memory_kind::USABLE)];
+        let map = [
+            region(0x4000, 0x4_1000, memory_kind::USABLE),
+            region(0x50_000, 0x1000, memory_kind::BOOT_INFO),
+        ];
         let mut bitmap = [0u64; 1];
         assert_eq!(
             BitmapFrameAllocator::new(
                 &map,
-                &[PhysicalRange::new(0xf000, 8).unwrap()],
-                PhysicalRange::new(0xf000, 8).unwrap(),
+                &[],
+                PhysicalRange::new(0x50_000, 8).unwrap(),
                 &mut bitmap
             )
             .err(),
@@ -682,7 +710,11 @@ mod tests {
 
     #[test]
     fn bitmap_allocator_requires_entire_backing_storage_to_be_reserved() {
-        let map = [region(0x4000, 0x3000, memory_kind::USABLE)];
+        let map = [
+            region(0x4000, 0x3000, memory_kind::USABLE),
+            region(0x8000, 8, memory_kind::BOOT_INFO),
+            region(0x8008, 0xff8, memory_kind::USABLE),
+        ];
         let storage = PhysicalRange::new(0x8000, 16).unwrap();
         let mut bitmap = [0x1234u64; 2];
 
@@ -692,15 +724,21 @@ mod tests {
         );
         assert_eq!(bitmap, [0x1234; 2]);
 
-        let partial = [PhysicalRange::new(0x8000, 8).unwrap()];
         assert_eq!(
-            BitmapFrameAllocator::new(&map, &partial, storage, &mut bitmap).err(),
+            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).err(),
             Some(BitmapAllocatorError::BitmapStorageNotReserved)
         );
         assert_eq!(bitmap, [0x1234; 2]);
 
-        let complete = [storage];
-        assert!(BitmapFrameAllocator::new(&map, &complete, storage, &mut bitmap).is_ok());
+        let misaligned = PhysicalRange::new(0x8001, 16).unwrap();
+        assert_eq!(
+            BitmapFrameAllocator::new(&map, &[], misaligned, &mut bitmap).err(),
+            Some(BitmapAllocatorError::BitmapStorageNotReserved)
+        );
+        assert_eq!(bitmap, [0x1234; 2]);
+
+        let fully_reserved = [region(0x8000, 0x1000, memory_kind::BOOT_INFO)];
+        assert!(BitmapFrameAllocator::new(&fully_reserved, &[], storage, &mut bitmap).is_ok());
     }
 
     #[test]

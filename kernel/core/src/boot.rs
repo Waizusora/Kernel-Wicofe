@@ -156,7 +156,9 @@ impl<'a> ValidatedBootHandoff<'a> {
             return Err(BitmapAllocatorError::BitmapStorageNotReserved);
         }
 
-        BitmapFrameAllocator::new(self.memory_map, reservations, bitmap)
+        let bitmap_storage = PhysicalRange::new(bitmap_physical_address, bitmap_bytes)
+            .ok_or(BitmapAllocatorError::BitmapStorageNotReserved)?;
+        BitmapFrameAllocator::new(self.memory_map, reservations, bitmap_storage, bitmap)
     }
 
     /// Create the early allocator over regions marked USABLE by the handoff.
