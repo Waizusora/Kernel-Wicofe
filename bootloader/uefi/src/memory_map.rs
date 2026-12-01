@@ -495,12 +495,16 @@ pub fn apply_memory_reservations_in_place(
             .physical_start
             .checked_add(reservation.length)
             .ok_or(ReservationError::AddressOverflow)?;
-        let containing = regions.iter().take(region_count).find(|region| {
-            let Some(region_end) = region.physical_start.checked_add(region.length) else {
-                return false;
-            };
-            reservation.physical_start >= region.physical_start && reservation_end <= region_end
-        }).ok_or(ReservationError::NotContainedInLoaderMemory)?;
+        let containing = regions
+            .iter()
+            .take(region_count)
+            .find(|region| {
+                let Some(region_end) = region.physical_start.checked_add(region.length) else {
+                    return false;
+                };
+                reservation.physical_start >= region.physical_start && reservation_end <= region_end
+            })
+            .ok_or(ReservationError::NotContainedInLoaderMemory)?;
 
         let region_end = containing
             .physical_start
@@ -1178,8 +1182,11 @@ mod reservation_tests {
 
         // The first reservation fits and would split the map, but the second
         // would exceed capacity. Failure must leave the original map untouched.
-        let original = [region(0x1000, 12, memory_kind::BOOTLOADER_RECLAIM, 0),
-            MemoryRegion::default(), MemoryRegion::default()];
+        let original = [
+            region(0x1000, 12, memory_kind::BOOTLOADER_RECLAIM, 0),
+            MemoryRegion::default(),
+            MemoryRegion::default(),
+        ];
         let mut undersized = original;
         let multiple = [
             reservation(0x2000, 1, memory_kind::KERNEL),
