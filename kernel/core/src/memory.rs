@@ -801,7 +801,7 @@ mod tests {
         );
         assert_eq!(bitmap, [0x1234; 2]);
 
-        let fully_reserved = [region(0x8000, 0x1000, memory_kind::BOOT_INFO)];
+        let fully_reserved = [region(0x8000, 0x2000, memory_kind::BOOT_INFO)];
         assert!(BitmapFrameAllocator::new(&fully_reserved, &[], storage, &mut bitmap).is_ok());
     }
 
