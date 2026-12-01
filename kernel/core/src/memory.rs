@@ -776,10 +776,10 @@ mod tests {
     fn bitmap_allocator_requires_entire_backing_storage_to_be_reserved() {
         let map = [
             region(0x4000, 0x3000, memory_kind::USABLE),
-            region(0x8000, 8, memory_kind::BOOT_INFO),
-            region(0x8008, 0xff8, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+            region(0x9000, 0x1000, memory_kind::USABLE),
         ];
-        let storage = PhysicalRange::new(0x8000, 16).unwrap();
+        let storage = PhysicalRange::new(0x8000, 0x2000).unwrap();
         let mut bitmap = [0x1234u64; 2];
 
         assert_eq!(
