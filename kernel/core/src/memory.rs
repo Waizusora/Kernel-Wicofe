@@ -259,6 +259,8 @@ pub enum BitmapAllocatorError {
     FrameNotUsable,
     /// The frame is already free and therefore cannot be freed again.
     DoubleFree,
+    /// The memory map is not sorted, aligned, non-empty, and non-overlapping.
+    InvalidMemoryMap,
 }
 
 /// A compact bitmap allocator spanning all usable regions in the memory map.
@@ -487,7 +489,30 @@ fn range_is_non_usable(regions: &[MemoryRegion], start: u64, end: u64) -> bool {
     false
 }
 
+fn validate_frame_map(regions: &[MemoryRegion]) -> Result<(), BitmapAllocatorError> {
+    let mut previous_end = 0u64;
+
+    for (index, region) in regions.iter().enumerate() {
+        let end = region
+            .physical_start
+            .checked_add(region.length)
+            .ok_or(BitmapAllocatorError::AddressOverflow)?;
+        if region.length == 0
+            || region.physical_start % FRAME_SIZE != 0
+            || region.length % FRAME_SIZE != 0
+            || (index != 0 && region.physical_start < previous_end)
+        {
+            return Err(BitmapAllocatorError::InvalidMemoryMap);
+        }
+        previous_end = end;
+    }
+
+    Ok(())
+}
+
 fn usable_frame_count(regions: &[MemoryRegion]) -> Result<usize, BitmapAllocatorError> {
+    validate_frame_map(regions)?;
+
     let mut total = 0usize;
     for region in regions {
         if region.kind != memory_kind::USABLE {
@@ -585,6 +610,45 @@ mod tests {
             Err(ReservationError::CapacityExceeded)
         );
         assert_eq!(manager.len(), 1);
+    }
+
+    #[test]
+    fn bitmap_allocator_rejects_overlapping_or_unsorted_memory_maps() {
+        let overlapping = [
+            region(0x4000, 0x3000, memory_kind::USABLE),
+            region(0x6000, 0x2000, memory_kind::USABLE),
+        ];
+        let unsorted = [
+            region(0x8000, 0x1000, memory_kind::USABLE),
+            region(0x4000, 0x1000, memory_kind::USABLE),
+        ];
+
+        assert_eq!(
+            BitmapFrameAllocator::required_words(&overlapping),
+            Err(BitmapAllocatorError::InvalidMemoryMap)
+        );
+        assert_eq!(
+            BitmapFrameAllocator::required_words(&unsorted),
+            Err(BitmapAllocatorError::InvalidMemoryMap)
+        );
+    }
+
+    #[test]
+    fn bitmap_allocator_rejects_misaligned_empty_and_overflowing_regions() {
+        let misaligned = [region(0x4001, 0x1000, memory_kind::USABLE)];
+        let empty = [region(0x4000, 0, memory_kind::USABLE)];
+        let overflowing = [region(u64::MAX - 0xfff, 0x2000, memory_kind::USABLE)];
+
+        for map in [&misaligned[..], &empty[..]] {
+            assert_eq!(
+                BitmapFrameAllocator::required_words(map),
+                Err(BitmapAllocatorError::InvalidMemoryMap)
+            );
+        }
+        assert_eq!(
+            BitmapFrameAllocator::required_words(&overflowing),
+            Err(BitmapAllocatorError::AddressOverflow)
+        );
     }
 
     #[test]
