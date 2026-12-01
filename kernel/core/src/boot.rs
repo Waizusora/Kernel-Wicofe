@@ -17,6 +17,7 @@ pub enum KernelBootError {
     KernelImageNotReserved,
     MemoryMapNotReserved,
     BootInfoNotReserved,
+    BootInfoMemoryMapOverlap,
 }
 
 /// A boot handoff whose ABI, architecture, and memory-map metadata were checked.
@@ -89,6 +90,12 @@ impl<'a> ValidatedBootHandoff<'a> {
             )
         {
             return Err(KernelBootError::BootInfoNotReserved);
+        }
+
+        if boot_info_physical_address < memory_map_end
+            && info.memory_map_address < boot_info_end
+        {
+            return Err(KernelBootError::BootInfoMemoryMapOverlap);
         }
 
         let kernel_image_end = info
@@ -387,6 +394,17 @@ mod tests {
         assert_eq!(
             validate_boot_handoff(architecture::X86_64, 0x100000, &info, &map),
             Err(KernelBootError::BootInfoNotReserved)
+        );
+    }
+
+    #[test]
+    fn rejects_boot_info_overlapping_its_memory_map_storage() {
+        let mut info = valid_info(architecture::X86_64);
+        info.memory_map_address = 0x8800;
+
+        assert_eq!(
+            validate_boot_handoff(architecture::X86_64, 0x8800, &info, &valid_map()),
+            Err(KernelBootError::BootInfoMemoryMapOverlap)
         );
     }
 
