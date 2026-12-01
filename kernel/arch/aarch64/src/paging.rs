@@ -172,56 +172,64 @@ pub fn build_page_tables(
         table.fill(0);
     }
 
-    let mut used = 1usize;
-    for mapping in mappings {
-        for page in 0..mapping.page_count {
-            let offset = page
-                .checked_mul(PAGE_SIZE)
-                .ok_or(PagingError::AddressOverflow)?;
-            let va = mapping
-                .virtual_start
-                .checked_add(offset)
-                .ok_or(PagingError::AddressOverflow)?;
-            let pa = mapping
-                .physical_start
-                .checked_add(offset)
-                .ok_or(PagingError::AddressOverflow)?;
-            let leaf = encode_page(
-                pa,
-                mapping.writable,
-                mapping.executable,
-                mapping.attribute_index,
-            )?;
-            let indexes = translation_table_indices(va)?;
-            let mut parent = 0usize;
-            for slot in indexes.iter().take(3) {
-                let entry = tables[parent][*slot];
-                if entry & VALID != 0 {
-                    let child_address = entry & OUTPUT_ADDRESS_MASK;
-                    parent = table_physical_addresses[..used]
-                        .iter()
-                        .position(|address| *address == child_address)
-                        .ok_or(PagingError::InvalidTablePool)?;
-                } else {
-                    if used == tables.len() {
-                        return Err(PagingError::TablePoolExhausted);
+    let result = (|| {
+        let mut used = 1usize;
+        for mapping in mappings {
+            for page in 0..mapping.page_count {
+                let offset = page
+                    .checked_mul(PAGE_SIZE)
+                    .ok_or(PagingError::AddressOverflow)?;
+                let va = mapping
+                    .virtual_start
+                    .checked_add(offset)
+                    .ok_or(PagingError::AddressOverflow)?;
+                let pa = mapping
+                    .physical_start
+                    .checked_add(offset)
+                    .ok_or(PagingError::AddressOverflow)?;
+                let leaf = encode_page(
+                    pa,
+                    mapping.writable,
+                    mapping.executable,
+                    mapping.attribute_index,
+                )?;
+                let indexes = translation_table_indices(va)?;
+                let mut parent = 0usize;
+                for slot in indexes.iter().take(3) {
+                    let entry = tables[parent][*slot];
+                    if entry & VALID != 0 {
+                        let child_address = entry & OUTPUT_ADDRESS_MASK;
+                        parent = table_physical_addresses[..used]
+                            .iter()
+                            .position(|address| *address == child_address)
+                            .ok_or(PagingError::InvalidTablePool)?;
+                    } else {
+                        if used == tables.len() {
+                            return Err(PagingError::TablePoolExhausted);
+                        }
+                        let child = used;
+                        used += 1;
+                        tables[parent][*slot] =
+                            table_physical_addresses[child] | VALID | PAGE_DESCRIPTOR;
+                        parent = child;
                     }
-                    let child = used;
-                    used += 1;
-                    tables[parent][*slot] =
-                        table_physical_addresses[child] | VALID | PAGE_DESCRIPTOR;
-                    parent = child;
                 }
+                let leaf_slot = indexes[3];
+                if tables[parent][leaf_slot] & VALID != 0 {
+                    return Err(PagingError::DuplicateMapping);
+                }
+                tables[parent][leaf_slot] = leaf;
             }
-            let leaf_slot = indexes[3];
-            if tables[parent][leaf_slot] & VALID != 0 {
-                return Err(PagingError::DuplicateMapping);
-            }
-            tables[parent][leaf_slot] = leaf;
+        }
+        validate_page_table_topology(tables, table_physical_addresses, used)?;
+        Ok(used)
+    })();
+    if result.is_err() {
+        for table in tables.iter_mut() {
+            table.fill(0);
         }
     }
-    validate_page_table_topology(tables, table_physical_addresses, used)?;
-    Ok(used)
+    result
 }
 
 /// Validate that every intermediate descriptor forms a unique tree inside the used pool.
@@ -515,11 +523,13 @@ mod tests {
             build_page_tables(&mut tables, &addresses, &[valid, valid]),
             Err(PagingError::DuplicateMapping)
         );
+        assert!(tables.iter().all(|table| table.iter().all(|entry| *entry == 0)));
         let mut short = [[0u64; ENTRIES_PER_TABLE]; 3];
         assert_eq!(
             build_page_tables(&mut short, &addresses[..3], &[valid]),
             Err(PagingError::TablePoolExhausted)
         );
+        assert!(short.iter().all(|table| table.iter().all(|entry| *entry == 0)));
     }
 
     #[test]
