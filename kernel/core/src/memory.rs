@@ -259,6 +259,10 @@ pub enum BitmapAllocatorError {
     FrameNotUsable,
     /// The frame is already free and therefore cannot be freed again.
     DoubleFree,
+    /// A frame supplied for a page-table pool is not currently allocated.
+    FrameNotAllocated,
+    /// A page-table pool contains the same physical frame more than once.
+    DuplicateFrame,
     /// The memory map is not sorted, aligned, non-empty, and non-overlapping.
     InvalidMemoryMap,
 }
@@ -409,6 +413,42 @@ impl<'a> BitmapFrameAllocator<'a> {
     /// Number of usable frames represented by this bitmap.
     pub const fn frame_count(&self) -> usize {
         self.frame_count
+    }
+
+    /// Validate that every frame in a physical page-table pool is allocated.
+    ///
+    /// This rejects free frames, explicitly reserved frames, and duplicate
+    /// addresses. The caller must still ensure this allocator is the exclusive
+    /// authority for the supplied frames; bitmap state cannot identify which
+    /// subsystem owns an allocated frame.
+    pub fn validate_allocated_frames(
+        &self,
+        frames: &[PhysFrame],
+    ) -> Result<(), BitmapAllocatorError> {
+        for (position, frame) in frames.iter().enumerate() {
+            if frame.start % FRAME_SIZE != 0 {
+                return Err(BitmapAllocatorError::FrameNotUsable);
+            }
+            let end = frame
+                .start
+                .checked_add(FRAME_SIZE)
+                .ok_or(BitmapAllocatorError::AddressOverflow)?;
+            if self
+                .reservations
+                .iter()
+                .any(|range| range.overlaps_frame(frame.start, end))
+            {
+                return Err(BitmapAllocatorError::FrameNotUsable);
+            }
+            if frames[..position].iter().any(|previous| previous.start == frame.start) {
+                return Err(BitmapAllocatorError::DuplicateFrame);
+            }
+            let index = self.index_of_frame(frame.start)?;
+            if self.bitmap[index / 64] & (1u64 << (index % 64)) == 0 {
+                return Err(BitmapAllocatorError::FrameNotAllocated);
+            }
+        }
+        Ok(())
     }
 
     /// Number of currently free frames.
@@ -746,6 +786,41 @@ mod tests {
         );
         assert_eq!(
             allocator.free_frame(PhysFrame { start: 0x4001 }),
+            Err(BitmapAllocatorError::FrameNotUsable)
+        );
+    }
+
+    #[test]
+    fn bitmap_allocator_validates_allocated_page_table_frames() {
+        let map = [
+            region(0x4000, 0x4000, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+        ];
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let reservations = [PhysicalRange::new(0x7001, 1).unwrap()];
+        let mut bitmap = [0u64; 1];
+        let mut allocator =
+            BitmapFrameAllocator::new(&map, &reservations, storage, &mut bitmap).unwrap();
+
+        let first = allocator.allocate_frame().unwrap();
+        let second = allocator.allocate_frame().unwrap();
+        assert_eq!(allocator.validate_allocated_frames(&[first, second]), Ok(()));
+        assert_eq!(
+            allocator.validate_allocated_frames(&[first, first]),
+            Err(BitmapAllocatorError::DuplicateFrame)
+        );
+        assert_eq!(
+            allocator.validate_allocated_frames(&[PhysFrame { start: 0x7000 }]),
+            Err(BitmapAllocatorError::FrameNotUsable)
+        );
+
+        allocator.free_frame(second).unwrap();
+        assert_eq!(
+            allocator.validate_allocated_frames(&[first, second]),
+            Err(BitmapAllocatorError::FrameNotAllocated)
+        );
+        assert_eq!(
+            allocator.validate_allocated_frames(&[PhysFrame { start: 0x9000 }]),
             Err(BitmapAllocatorError::FrameNotUsable)
         );
     }
