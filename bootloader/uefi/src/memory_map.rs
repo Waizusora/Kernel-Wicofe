@@ -161,7 +161,12 @@ pub fn translate_uefi_memory_map(
             .physical_start
             .checked_add(length)
             .ok_or(MemoryMapError::AddressOverflow)?;
-        let kind = classify(descriptor.memory_type);
+        let mut kind = classify(descriptor.memory_type);
+        // EFI_MEMORY_RUNTIME overrides conventional-memory reclaimability:
+        // firmware may still access this range after boot services end.
+        if kind == memory_kind::USABLE && descriptor.attribute & EFI_MEMORY_RUNTIME != 0 {
+            kind = memory_kind::FIRMWARE_RUNTIME;
+        }
         let attributes = translate_attributes(descriptor.attribute, kind)?;
 
         if count != 0 {
@@ -842,6 +847,24 @@ mod tests {
         );
         assert_eq!(output[3].kind, memory_kind::MMIO);
         assert_eq!(output[4].kind, memory_kind::RESERVED);
+    }
+
+    #[test]
+    fn runtime_attribute_prevents_conventional_memory_from_becoming_usable() {
+        let input = [descriptor(
+            EFI_CONVENTIONAL_MEMORY,
+            0x1000,
+            2,
+            EFI_MEMORY_WB | EFI_MEMORY_RUNTIME,
+        )];
+        let mut output = [MemoryRegion::default(); 1];
+
+        assert_eq!(translate_uefi_memory_map(&input, &mut output), Ok(1));
+        assert_eq!(output[0].kind, memory_kind::FIRMWARE_RUNTIME);
+        assert_eq!(
+            output[0].attributes,
+            memory_attribute::CACHE_WRITE_BACK | memory_attribute::RUNTIME
+        );
     }
 
     #[test]

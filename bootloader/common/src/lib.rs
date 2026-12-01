@@ -158,7 +158,10 @@ pub fn validate_boot_info(
         if region.attributes & !memory_attribute::VALID_MASK != 0 {
             return Err(BootInfoError::InvalidMemoryAttributes);
         }
-        if (region.attributes & memory_attribute::CACHE_MASK).count_ones() > 1 {
+        if (region.attributes & memory_attribute::CACHE_MASK).count_ones() > 1
+            || (region.kind == memory_kind::USABLE
+                && region.attributes & memory_attribute::RUNTIME != 0)
+        {
             return Err(BootInfoError::InvalidMemoryAttributes);
         }
         if index != 0 && region.physical_start < previous_end {
@@ -367,6 +370,17 @@ mod tests {
         assert_eq!(
             validate_boot_info(&info, &map),
             Err(BootInfoError::NonZeroReservedField)
+        );
+    }
+
+    #[test]
+    fn rejects_runtime_marked_usable_memory() {
+        let info = valid_info();
+        let mut map = valid_map();
+        map[1].attributes |= memory_attribute::RUNTIME;
+        assert_eq!(
+            validate_boot_info(&info, &map),
+            Err(BootInfoError::InvalidMemoryAttributes)
         );
     }
 
