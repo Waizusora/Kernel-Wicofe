@@ -1354,13 +1354,6 @@ unsafe fn build_architecture_page_tables(
         }
         let build_result = (|| {
             let addresses = unsafe { allocate_array::<u64>(services, table_count)? };
-            let levels = match unsafe { allocate_array::<u8>(services, table_count) } {
-                Ok(levels) => levels,
-                Err(status) => {
-                    unsafe { free_pool(services, addresses.cast()) };
-                    return Err(status);
-                }
-            };
             let address_result = (|| {
                 for index in 0..table_count {
                     let offset = u64::try_from(index)
@@ -1388,12 +1381,9 @@ unsafe fn build_architecture_page_tables(
                 // SAFETY: addresses contains the physical address of each table page.
                 let physical_addresses =
                     unsafe { core::slice::from_raw_parts(addresses, table_count) };
-                // SAFETY: levels is writable scratch storage for one level tag per table.
-                let table_levels = unsafe { core::slice::from_raw_parts_mut(levels, table_count) };
                 let used = wicofe_kernel_aarch64::paging::build_page_tables(
                     tables,
                     physical_addresses,
-                    table_levels,
                     converted,
                 )
                 .map_err(|_| EFI_INVALID_PARAMETER)?;
@@ -1417,9 +1407,8 @@ unsafe fn build_architecture_page_tables(
                     active_stack_mapping: IdentityMappingRange::default(),
                 })
             })();
-            // SAFETY: addresses and levels were allocated above.
+            // SAFETY: addresses was allocated above.
             unsafe { free_pool(services, addresses.cast()) };
-            unsafe { free_pool(services, levels.cast()) };
             address_result
         })();
         if build_result.is_err() {
