@@ -92,9 +92,7 @@ impl<'a> ValidatedBootHandoff<'a> {
             return Err(KernelBootError::BootInfoNotReserved);
         }
 
-        if boot_info_physical_address < memory_map_end
-            && info.memory_map_address < boot_info_end
-        {
+        if boot_info_physical_address < memory_map_end && info.memory_map_address < boot_info_end {
             return Err(KernelBootError::BootInfoMemoryMapOverlap);
         }
 
