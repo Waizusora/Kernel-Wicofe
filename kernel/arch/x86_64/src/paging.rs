@@ -185,7 +185,8 @@ pub fn build_page_tables(
                         }
                         let child = used;
                         used += 1;
-                        tables[parent][*slot] = table_physical_addresses[child] | PRESENT | WRITABLE;
+                        tables[parent][*slot] =
+                            table_physical_addresses[child] | PRESENT | WRITABLE;
                         parent = child;
                     }
                 }
@@ -428,13 +429,21 @@ mod tests {
             build_page_tables(&mut tables, &addresses, &[valid, valid]),
             Err(PagingError::DuplicateMapping)
         );
-        assert!(tables.iter().all(|table| table.iter().all(|entry| *entry == 0)));
+        assert!(
+            tables
+                .iter()
+                .all(|table| table.iter().all(|entry| *entry == 0))
+        );
         let mut short = [[0u64; ENTRIES_PER_TABLE]; 3];
         assert_eq!(
             build_page_tables(&mut short, &addresses[..3], &[valid]),
             Err(PagingError::TablePoolExhausted)
         );
-        assert!(short.iter().all(|table| table.iter().all(|entry| *entry == 0)));
+        assert!(
+            short
+                .iter()
+                .all(|table| table.iter().all(|entry| *entry == 0))
+        );
     }
 
     #[test]
