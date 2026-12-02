@@ -164,7 +164,6 @@ pub const fn validate_handoff_cpu_state(
     Ok(())
 }
 
-
 /// Verify that the active TTBR roots match the validated translation-table roots.
 ///
 /// ASID fields are intentionally ignored; only the 48-bit physical base is compared.

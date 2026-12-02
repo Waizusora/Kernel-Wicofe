@@ -276,7 +276,6 @@ pub const fn validate_handoff_cpu_state(
     Ok(())
 }
 
-
 /// Verify that the active CR3 root matches the root of the validated four-level table pool.
 ///
 /// CR3 PWT/PCD cache-control bits are ignored when comparing the physical base.
