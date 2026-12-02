@@ -475,7 +475,7 @@ mod tests {
             attribute_index: 0,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
         let indexes = translation_table_indices(mapping.virtual_start).unwrap();
@@ -510,7 +510,7 @@ mod tests {
                 attribute_index: 0,
             },
         ];
-        assert_eq!(build_page_tables(&mut tables, &addresses, &mappings), Ok(4));
+        assert_eq!(build_page_tables(&mut tables.0, &addresses, &mappings), Ok(4));
         let i = translation_table_indices(base).unwrap();
         let l1 = table_index(&addresses, tables[0][i[0]]);
         let l2 = table_index(&addresses, tables[l1][i[1]]);
@@ -552,7 +552,7 @@ mod tests {
         let mut tables = AlignedTables::<4>::new(u64::MAX);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[wx]),
+            build_page_tables(&mut tables.0, &addresses, &[wx]),
             Err(PagingError::WritableExecutable)
         );
         assert!(
@@ -575,7 +575,7 @@ mod tests {
             attribute_index: 0,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Err(PagingError::WritableExecutable)
         );
         let valid = PageMapping {
@@ -584,7 +584,7 @@ mod tests {
             ..mapping
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[valid, valid]),
+            build_page_tables(&mut tables.0, &addresses, &[valid, valid]),
             Err(PagingError::DuplicateMapping)
         );
         assert!(
@@ -594,7 +594,7 @@ mod tests {
         );
         let mut short = AlignedTables::<3>::new(0);
         assert_eq!(
-            build_page_tables(&mut short, &addresses[..3], &[valid]),
+            build_page_tables(&mut short.0, &addresses[..3], &[valid]),
             Err(PagingError::TablePoolExhausted)
         );
         assert!(
@@ -608,7 +608,7 @@ mod tests {
     fn rejects_invalid_table_pool_and_noncanonical_address() {
         let mut tables = AlignedTables::<2>::new(0);
         assert_eq!(
-            build_page_tables(&mut tables, &[0x1000, 0x1000], &[]),
+            build_page_tables(&mut tables.0, &[0x1000, 0x1000], &[]),
             Err(PagingError::InvalidTablePool)
         );
         assert_eq!(
@@ -622,15 +622,15 @@ mod tests {
         let tables = [[0u64; ENTRIES_PER_TABLE]; 2];
 
         assert_eq!(
-            validate_page_table_topology(&tables, &[0x1001, 0x2000], 1),
+            validate_page_table_topology(&tables.0, &[0x1001, 0x2000], 1),
             Err(PagingError::InvalidTableTopology)
         );
         assert_eq!(
-            validate_page_table_topology(&tables, &[0x1000, 0x1000], 1),
+            validate_page_table_topology(&tables.0, &[0x1000, 0x1000], 1),
             Err(PagingError::InvalidTableTopology)
         );
         assert_eq!(
-            validate_page_table_topology(&tables, &[0x0010_0000_0000_0000, 0x2000], 1),
+            validate_page_table_topology(&tables.0, &[0x0010_0000_0000_0000, 0x2000], 1),
             Err(PagingError::InvalidTableTopology)
         );
     }
@@ -648,15 +648,15 @@ mod tests {
             attribute_index: 1,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables, &addresses, 4), Ok(()));
+        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
 
         let indexes = translation_table_indices(mapping.virtual_start).unwrap();
         tables[0][indexes[0]] = 0x9000 | VALID | PAGE_DESCRIPTOR;
         assert_eq!(
-            validate_page_table_topology(&tables, &addresses, 4),
+            validate_page_table_topology(&tables.0, &addresses, 4),
             Err(PagingError::InvalidTableTopology)
         );
     }
@@ -675,7 +675,7 @@ mod tests {
         };
 
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
         let indexes = translation_table_indices(mapping.virtual_start).unwrap();
@@ -684,7 +684,7 @@ mod tests {
         let l3 = table_index(&addresses, tables[l2][indexes[2]]);
         assert_ne!(tables[l3][indexes[3]] & ACCESS_FLAG, 0);
         assert_eq!(tables[l2][indexes[2]] & ACCESS_FLAG, 0);
-        assert_eq!(validate_page_table_topology(&tables, &addresses, 4), Ok(()));
+        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
     }
 
     #[test]
@@ -700,14 +700,14 @@ mod tests {
             attribute_index: 1,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
         let indexes = translation_table_indices(mapping.virtual_start).unwrap();
         let l1 = table_index(&addresses, tables[0][indexes[0]]);
         tables[l1][indexes[1]] = addresses[3] | VALID | PAGE_DESCRIPTOR;
         assert_eq!(
-            validate_page_table_topology(&tables, &addresses, 4),
+            validate_page_table_topology(&tables.0, &addresses, 4),
             Err(PagingError::InvalidTableTopology)
         );
     }
@@ -724,7 +724,7 @@ mod tests {
             attribute_index: 1,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
 
@@ -734,7 +734,7 @@ mod tests {
         let l3 = table_index(&addresses, tables[l2][indexes[2]]);
         tables[l3][indexes[3]] |= 1 << 48;
         assert_eq!(
-            validate_page_table_topology(&tables, &addresses, 4),
+            validate_page_table_topology(&tables.0, &addresses, 4),
             Err(PagingError::InvalidTableTopology)
         );
     }
@@ -752,13 +752,13 @@ mod tests {
             attribute_index: 1,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
 
         tables[0][1] = ACCESS_FLAG;
         assert_eq!(
-            validate_page_table_topology(&tables, &addresses, 4),
+            validate_page_table_topology(&tables.0, &addresses, 4),
             Err(PagingError::InvalidTableTopology)
         );
     }
@@ -776,14 +776,14 @@ mod tests {
             attribute_index: 1,
         };
         assert_eq!(
-            build_page_tables(&mut tables, &addresses, &[mapping]),
+            build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables, &addresses, 4), Ok(()));
+        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
 
         tables[4][0] = VALID | PAGE_DESCRIPTOR;
         assert_eq!(
-            validate_page_table_topology(&tables, &addresses, 4),
+            validate_page_table_topology(&tables.0, &addresses, 4),
             Err(PagingError::InvalidTableTopology)
         );
     }
