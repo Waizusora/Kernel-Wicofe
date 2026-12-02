@@ -510,7 +510,10 @@ mod tests {
                 attribute_index: 0,
             },
         ];
-        assert_eq!(build_page_tables(&mut tables.0, &addresses, &mappings), Ok(4));
+        assert_eq!(
+            build_page_tables(&mut tables.0, &addresses, &mappings),
+            Ok(4)
+        );
         let i = translation_table_indices(base).unwrap();
         let l1 = table_index(&addresses, tables[0][i[0]]);
         let l2 = table_index(&addresses, tables[l1][i[1]]);
@@ -651,7 +654,10 @@ mod tests {
             build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
 
         let indexes = translation_table_indices(mapping.virtual_start).unwrap();
         tables[0][indexes[0]] = 0x9000 | VALID | PAGE_DESCRIPTOR;
@@ -684,7 +690,10 @@ mod tests {
         let l3 = table_index(&addresses, tables[l2][indexes[2]]);
         assert_ne!(tables[l3][indexes[3]] & ACCESS_FLAG, 0);
         assert_eq!(tables[l2][indexes[2]] & ACCESS_FLAG, 0);
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
     }
 
     #[test]
@@ -779,7 +788,10 @@ mod tests {
             build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
 
         tables[4][0] = VALID | PAGE_DESCRIPTOR;
         assert_eq!(

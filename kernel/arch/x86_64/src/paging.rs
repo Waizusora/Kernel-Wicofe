@@ -417,7 +417,10 @@ mod tests {
                 executable: false,
             },
         ];
-        assert_eq!(build_page_tables(&mut tables.0, &addresses, &mappings), Ok(4));
+        assert_eq!(
+            build_page_tables(&mut tables.0, &addresses, &mappings),
+            Ok(4)
+        );
         let i = page_table_indices(base).unwrap();
         let pdpt = table_index(&addresses, tables[0][i[0]]);
         let pd = table_index(&addresses, tables[pdpt][i[1]]);
@@ -555,7 +558,10 @@ mod tests {
             build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
 
         let indexes = page_table_indices(mapping.virtual_start).unwrap();
         tables[0][indexes[0]] = 0x9000 | PRESENT | WRITABLE;
@@ -581,7 +587,10 @@ mod tests {
             build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
     }
 
     #[test]
@@ -672,7 +681,10 @@ mod tests {
             build_page_tables(&mut tables.0, &addresses, &[mapping]),
             Ok(4)
         );
-        assert_eq!(validate_page_table_topology(&tables.0, &addresses, 4), Ok(()));
+        assert_eq!(
+            validate_page_table_topology(&tables.0, &addresses, 4),
+            Ok(())
+        );
 
         tables[4][0] = PRESENT | WRITABLE;
         assert_eq!(
