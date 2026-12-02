@@ -110,14 +110,26 @@ fn validate_mapping(mapping: &PageMapping) -> Result<u64, PagingError> {
 /// Reject physical aliases whose effective access or memory attributes disagree.
 fn validate_physical_aliases(mappings: &[PageMapping]) -> Result<(), PagingError> {
     for (index, left) in mappings.iter().enumerate() {
-        let left_end = left.physical_start
-            .checked_add(left.page_count.checked_mul(PAGE_SIZE).ok_or(PagingError::AddressOverflow)?)
+        let left_end = left
+            .physical_start
+            .checked_add(
+                left.page_count
+                    .checked_mul(PAGE_SIZE)
+                    .ok_or(PagingError::AddressOverflow)?,
+            )
             .ok_or(PagingError::AddressOverflow)?;
         for right in &mappings[index + 1..] {
-            let right_end = right.physical_start
-                .checked_add(right.page_count.checked_mul(PAGE_SIZE).ok_or(PagingError::AddressOverflow)?)
+            let right_end = right
+                .physical_start
+                .checked_add(
+                    right
+                        .page_count
+                        .checked_mul(PAGE_SIZE)
+                        .ok_or(PagingError::AddressOverflow)?,
+                )
                 .ok_or(PagingError::AddressOverflow)?;
-            if left.physical_start < right_end && right.physical_start < left_end
+            if left.physical_start < right_end
+                && right.physical_start < left_end
                 && (left.writable != right.writable || left.executable != right.executable)
             {
                 return Err(PagingError::ConflictingPhysicalMapping);
@@ -718,19 +730,45 @@ mod tests {
     #[test]
     fn rejects_overlapping_physical_aliases_with_conflicting_permissions() {
         let mappings = [
-            PageMapping { virtual_start: 0x4000, physical_start: 0x8000, page_count: 2, writable: true, executable: false },
-            PageMapping { virtual_start: 0x9000, physical_start: 0x9000, page_count: 1, writable: false, executable: false },
+            PageMapping {
+                virtual_start: 0x4000,
+                physical_start: 0x8000,
+                page_count: 2,
+                writable: true,
+                executable: false,
+            },
+            PageMapping {
+                virtual_start: 0x9000,
+                physical_start: 0x9000,
+                page_count: 1,
+                writable: false,
+                executable: false,
+            },
         ];
-        assert_eq!(validate_physical_aliases(&mappings), Err(PagingError::ConflictingPhysicalMapping));
+        assert_eq!(
+            validate_physical_aliases(&mappings),
+            Err(PagingError::ConflictingPhysicalMapping)
+        );
     }
 
     #[test]
     fn accepts_overlapping_physical_aliases_with_identical_permissions() {
         let mappings = [
-            PageMapping { virtual_start: 0x4000, physical_start: 0x8000, page_count: 2, writable: true, executable: false },
-            PageMapping { virtual_start: 0x9000, physical_start: 0x9000, page_count: 1, writable: true, executable: false },
+            PageMapping {
+                virtual_start: 0x4000,
+                physical_start: 0x8000,
+                page_count: 2,
+                writable: true,
+                executable: false,
+            },
+            PageMapping {
+                virtual_start: 0x9000,
+                physical_start: 0x9000,
+                page_count: 1,
+                writable: true,
+                executable: false,
+            },
         ];
         assert_eq!(validate_physical_aliases(&mappings), Ok(()));
     }
-
 }
