@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn rejects_wx_duplicate_and_exhausted_pool() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
@@ -527,7 +527,7 @@ mod tests {
     }
     #[test]
     fn rejects_invalid_physical_table_address_lists() {
-        let tables = [[0u64; ENTRIES_PER_TABLE]; 2];
+        let tables = AlignedTables::<2>::new(0);
 
         assert_eq!(
             validate_page_table_topology(&tables.0, &[0x1001, 0x2000], 1),
@@ -545,7 +545,7 @@ mod tests {
 
     #[test]
     fn rejects_page_table_descriptors_outside_the_used_tree() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
@@ -573,7 +573,7 @@ mod tests {
 
     #[test]
     fn leaf_mapping_of_a_page_table_frame_is_not_a_table_reference() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
@@ -595,7 +595,7 @@ mod tests {
 
     #[test]
     fn rejects_duplicate_and_unreachable_page_table_pages() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
@@ -618,7 +618,7 @@ mod tests {
     }
     #[test]
     fn rejects_leaf_descriptors_with_unsupported_bits() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
@@ -645,7 +645,7 @@ mod tests {
 
     #[test]
     fn rejects_nonzero_invalid_descriptors_in_used_tables() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0xffff_ffff_8000_0000,
