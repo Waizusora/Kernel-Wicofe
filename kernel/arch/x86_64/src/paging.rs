@@ -30,6 +30,7 @@ pub enum PagingError {
     MissingInstructionMapping,
     InvalidInstructionMapping,
     InvalidTableTopology,
+    InvalidRootTable,
     AddressOverflow,
 }
 
@@ -399,6 +400,23 @@ pub fn validate_page_table_topology(
     }
 
     Ok(())
+}
+
+/// Validate that the supplied root address selects the first table in the pool.
+///
+/// The full pool topology is checked before the root is accepted. This is a
+/// metadata preflight only; the caller must still guarantee that the virtual
+/// table storage aliases the supplied physical frames.
+pub fn validate_root_page_table(
+    root_physical_address: u64,
+    tables: &[[u64; ENTRIES_PER_TABLE]],
+    table_physical_addresses: &[u64],
+    used_table_count: usize,
+) -> Result<(), PagingError> {
+    if table_physical_addresses.first().copied() != Some(root_physical_address) {
+        return Err(PagingError::InvalidRootTable);
+    }
+    validate_page_table_topology(tables, table_physical_addresses, used_table_count)
 }
 
 #[cfg(test)]
@@ -936,6 +954,20 @@ mod tests {
                 0xffff_8000_0000_0000,
             ),
             Err(PagingError::InvalidStackMapping)
+        );
+    }
+
+    #[test]
+    fn validates_root_table_identity_and_topology() {
+        let tables = AlignedTables::<1>::new(0);
+        let addresses = [0x1000];
+        assert_eq!(
+            validate_root_page_table(0x1000, &tables.0, &addresses, 1),
+            Ok(())
+        );
+        assert_eq!(
+            validate_root_page_table(0x2000, &tables.0, &addresses, 1),
+            Err(PagingError::InvalidRootTable)
         );
     }
 }
