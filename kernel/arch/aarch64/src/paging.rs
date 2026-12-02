@@ -1136,6 +1136,34 @@ mod tests {
     }
 
     #[test]
+    fn validates_built_leaf_descriptors_against_requested_mappings() {
+        let mut tables = AlignedTables::<4>::new(0);
+        let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
+        let mapping = PageMapping {
+            virtual_start: 0xffff_0000_0000_0000,
+            physical_start: 0x20_0000,
+            page_count: 1,
+            writable: false,
+            executable: true,
+            attribute_index: 0,
+        };
+        let used = build_page_tables(&mut tables.0, &addresses, &[mapping]).unwrap();
+        assert_eq!(
+            validate_page_table_mappings(&tables.0, &addresses, used, &[mapping], 0xff),
+            Ok(())
+        );
+        let indexes = translation_table_indices(mapping.virtual_start).unwrap();
+        let l1 = table_index(&addresses, tables[0][indexes[0]]);
+        let l2 = table_index(&addresses, tables[l1][indexes[1]]);
+        let l3 = table_index(&addresses, tables[l2][indexes[2]]);
+        tables[l3][indexes[3]] |= 1 << ATTR_INDEX_SHIFT;
+        assert_eq!(
+            validate_page_table_mappings(&tables.0, &addresses, used, &[mapping], 0xff),
+            Err(PagingError::InvalidMemoryAttributes)
+        );
+    }
+
+    #[test]
     fn validates_root_table_identity_and_topology() {
         let tables = AlignedTables::<1>::new(0);
         let addresses = [0x1000];
