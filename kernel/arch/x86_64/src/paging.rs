@@ -898,6 +898,7 @@ mod tests {
     #[test]
     fn rejects_executable_stack_mapping() {
         let mut mappings = entry_mapping_fixtures();
+        mappings[1].writable = false;
         mappings[1].executable = true;
         assert_eq!(
             validate_kernel_entry_mappings(&mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
@@ -918,6 +919,7 @@ mod tests {
     fn rejects_writable_instruction_mapping() {
         let mut mappings = entry_mapping_fixtures();
         mappings[2].writable = true;
+        mappings[2].executable = false;
         assert_eq!(
             validate_kernel_entry_mappings(&mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
             Err(PagingError::InvalidInstructionMapping)
