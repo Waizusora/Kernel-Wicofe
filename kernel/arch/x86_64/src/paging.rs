@@ -419,12 +419,22 @@ pub fn validate_page_table_mappings(
     let mut expected_leaf_count = 0usize;
     for mapping in mappings {
         expected_leaf_count = expected_leaf_count
-            .checked_add(usize::try_from(mapping.page_count).map_err(|_| PagingError::AddressOverflow)?)
+            .checked_add(
+                usize::try_from(mapping.page_count).map_err(|_| PagingError::AddressOverflow)?,
+            )
             .ok_or(PagingError::AddressOverflow)?;
         for page in 0..mapping.page_count {
-            let offset = page.checked_mul(PAGE_SIZE).ok_or(PagingError::AddressOverflow)?;
-            let virtual_address = mapping.virtual_start.checked_add(offset).ok_or(PagingError::AddressOverflow)?;
-            let physical_address = mapping.physical_start.checked_add(offset).ok_or(PagingError::AddressOverflow)?;
+            let offset = page
+                .checked_mul(PAGE_SIZE)
+                .ok_or(PagingError::AddressOverflow)?;
+            let virtual_address = mapping
+                .virtual_start
+                .checked_add(offset)
+                .ok_or(PagingError::AddressOverflow)?;
+            let physical_address = mapping
+                .physical_start
+                .checked_add(offset)
+                .ok_or(PagingError::AddressOverflow)?;
             let indexes = page_table_indices(virtual_address)?;
             let expected = encode_page(physical_address, mapping.writable, mapping.executable)?;
             let mut table_index = 0usize;
@@ -442,9 +452,13 @@ pub fn validate_page_table_mappings(
         }
     }
 
-    let actual_leaf_count = tables.iter().take(used_table_count)
+    let actual_leaf_count = tables
+        .iter()
+        .take(used_table_count)
         .flat_map(|table| table.iter())
-        .filter(|entry| **entry & PRESENT != 0 && **entry & (WRITABLE | NO_EXECUTE) != WRITABLE)
+        .filter(|entry| {
+            **entry & PRESENT != 0 && **entry & (WRITABLE | NO_EXECUTE) != WRITABLE
+        })
         .count();
     if actual_leaf_count != expected_leaf_count {
         return Err(PagingError::MappingDescriptorMismatch);
