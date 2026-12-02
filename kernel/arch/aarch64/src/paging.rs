@@ -36,6 +36,7 @@ pub enum PagingError {
     InvalidInstructionMapping,
     InvalidTableTopology,
     InvalidRootTable,
+    InvalidMemoryAttributes,
     AddressOverflow,
 }
 
@@ -449,6 +450,35 @@ pub fn validate_page_table_topology(
         return Err(PagingError::InvalidTableTopology);
     }
 
+    Ok(())
+}
+
+/// Validate built leaf descriptors against the supported MAIR contract.
+///
+/// ABI v2 currently defines only MAIR AttrIndx 0 as Normal, Inner/Outer
+/// Write-Back cacheable memory (0xff). Other indices remain unsupported until
+/// the boot contract defines their memory types. This is a metadata preflight.
+pub fn validate_page_table_memory_attributes(
+    tables: &[[u64; ENTRIES_PER_TABLE]],
+    used_table_count: usize,
+    mair_el1: u64,
+) -> Result<(), PagingError> {
+    if mair_el1 & 0xff != 0xff {
+        return Err(PagingError::InvalidMemoryAttributes);
+    }
+    if used_table_count == 0 || used_table_count > tables.len() {
+        return Err(PagingError::InvalidTableTopology);
+    }
+    for table in tables.iter().take(used_table_count) {
+        for entry in table {
+            if entry & VALID != 0 && entry & ACCESS_FLAG != 0 {
+                let attribute_index = ((entry >> ATTR_INDEX_SHIFT) & 0b111) as u8;
+                if attribute_index != 0 {
+                    return Err(PagingError::InvalidMemoryAttributes);
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1070,6 +1100,35 @@ mod tests {
                 0xffff_8000_0000_0000,
             ),
             Err(PagingError::InvalidStackMapping)
+        );
+    }
+
+    #[test]
+    fn validates_leaf_memory_attributes_against_mair() {
+        let mut tables = AlignedTables::<4>::new(0);
+        let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
+        let mappings = [PageMapping {
+            virtual_start: 0x4000,
+            physical_start: 0x8000,
+            page_count: 1,
+            writable: false,
+            executable: true,
+            attribute_index: 0,
+        }];
+        let used = build_page_tables(&mut tables.0, &addresses, &mappings).unwrap();
+        assert_eq!(validate_page_table_memory_attributes(&tables, used, 0xff), Ok(()));
+        assert_eq!(
+            validate_page_table_memory_attributes(&tables, used, 0),
+            Err(PagingError::InvalidMemoryAttributes)
+        );
+        let indexes = translation_table_indices(0x4000).unwrap();
+        let l1 = table_index(&addresses, tables[0][indexes[0]]);
+        let l2 = table_index(&addresses, tables[l1][indexes[1]]);
+        let l3 = table_index(&addresses, tables[l2][indexes[2]]);
+        tables[l3][indexes[3]] |= 1 << ATTR_INDEX_SHIFT;
+        assert_eq!(
+            validate_page_table_memory_attributes(&tables, used, 0xff),
+            Err(PagingError::InvalidMemoryAttributes)
         );
     }
 

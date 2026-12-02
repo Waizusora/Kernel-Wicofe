@@ -215,6 +215,7 @@ pub enum HandoffCpuStateError {
     PhysicalAddressExtensionsDisabled,
     FiveLevelPagingEnabled,
     LongModeDisabled,
+    NoExecuteDisabled,
     InterruptsEnabled,
     DirectionFlagSet,
     NotRunningAtKernelPrivilege,
@@ -240,6 +241,7 @@ pub const fn validate_handoff_cpu_state(
     const CR3_CACHE_FLAGS: u64 = (1 << 3) | (1 << 4);
     const EFER_LME: u64 = 1 << 8;
     const EFER_LMA: u64 = 1 << 10;
+    const EFER_NXE: u64 = 1 << 11;
     const RFLAGS_IF: u64 = 1 << 9;
     const RFLAGS_DF: u64 = 1 << 10;
 
@@ -263,6 +265,9 @@ pub const fn validate_handoff_cpu_state(
     }
     if state.efer & (EFER_LME | EFER_LMA) != (EFER_LME | EFER_LMA) {
         return Err(HandoffCpuStateError::LongModeDisabled);
+    }
+    if state.efer & EFER_NXE == 0 {
+        return Err(HandoffCpuStateError::NoExecuteDisabled);
     }
     if state.rflags & RFLAGS_IF != 0 {
         return Err(HandoffCpuStateError::InterruptsEnabled);
@@ -388,7 +393,7 @@ mod tests {
             cr0: (1 << 31) | (1 << 16),
             cr3: 0x1000,
             cr4: 1 << 5,
-            efer: (1 << 8) | (1 << 10),
+            efer: (1 << 8) | (1 << 10) | (1 << 11),
             rflags: 0x2,
             cs: 0x8,
         }
@@ -428,6 +433,16 @@ mod tests {
         assert_eq!(
             validate_handoff_cpu_state(state),
             Err(HandoffCpuStateError::LongModeDisabled)
+        );
+    }
+
+    #[test]
+    fn rejects_disabled_no_execute_enable() {
+        let mut state = valid_handoff_state();
+        state.efer &= !(1 << 11);
+        assert_eq!(
+            validate_handoff_cpu_state(state),
+            Err(HandoffCpuStateError::NoExecuteDisabled)
         );
     }
 
