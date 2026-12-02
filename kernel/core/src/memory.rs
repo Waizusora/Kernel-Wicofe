@@ -936,20 +936,9 @@ mod tests {
         ];
         let storage = PhysicalRange::new(0x8000, 8).unwrap();
         let mut bitmap = [0u64; 1];
-        let allocator =
+        let mut allocator =
             BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
-        let frame = {
-            let mut allocator = allocator;
-            allocator.allocate_frame().unwrap()
-        };
-        let mut bitmap = [0u64; 1];
-        let allocator =
-            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
-        let frame = allocator
-            .regions
-            .first()
-            .map(|region| PhysFrame { start: region.physical_start })
-            .unwrap();
+        let frame = allocator.allocate_frame().unwrap();
         let mut addresses = [u64::MAX; 2];
         let mut builder_called = false;
 
