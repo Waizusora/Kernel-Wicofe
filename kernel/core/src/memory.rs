@@ -271,10 +271,7 @@ pub enum BitmapAllocatorError {
 #[derive(Debug, Eq, PartialEq)]
 pub enum PageTablePoolError<E> {
     /// The physical-address output buffer does not match the frame pool size.
-    AddressBufferLengthMismatch {
-        frames: usize,
-        addresses: usize,
-    },
+    AddressBufferLengthMismatch { frames: usize, addresses: usize },
     /// One or more frames failed allocator ownership-state validation.
     InvalidFrames(BitmapAllocatorError),
     /// The architecture-specific page-table builder rejected the pool or mappings.
@@ -887,8 +884,7 @@ mod tests {
         ];
         let storage = PhysicalRange::new(0x8000, 8).unwrap();
         let mut bitmap = [0u64; 1];
-        let mut allocator =
-            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
+        let mut allocator = BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
         let first = allocator.allocate_frame().unwrap();
         let second = allocator.allocate_frame().unwrap();
         let frames = [first, second];
@@ -909,15 +905,11 @@ mod tests {
         allocator.free_frame(second).unwrap();
         addresses = [u64::MAX; 2];
         let mut builder_called = false;
-        let rejected = build_with_validated_page_table_frames(
-            &allocator,
-            &frames,
-            &mut addresses,
-            |_| {
+        let rejected =
+            build_with_validated_page_table_frames(&allocator, &frames, &mut addresses, |_| {
                 builder_called = true;
                 Ok::<_, &'static str>(())
-            },
-        );
+            });
         assert_eq!(
             rejected,
             Err(PageTablePoolError::InvalidFrames(
@@ -942,15 +934,11 @@ mod tests {
         let mut addresses = [u64::MAX; 2];
         let mut builder_called = false;
 
-        let rejected = build_with_validated_page_table_frames(
-            &allocator,
-            &[frame],
-            &mut addresses,
-            |_| {
+        let rejected =
+            build_with_validated_page_table_frames(&allocator, &[frame], &mut addresses, |_| {
                 builder_called = true;
                 Ok::<_, &'static str>(())
-            },
-        );
+            });
         assert_eq!(
             rejected,
             Err(PageTablePoolError::AddressBufferLengthMismatch {
