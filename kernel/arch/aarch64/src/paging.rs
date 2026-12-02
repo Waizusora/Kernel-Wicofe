@@ -237,9 +237,7 @@ pub fn build_page_tables(
 }
 
 /// Verify that the virtual backing slice is page-aligned and spans whole tables.
-fn validate_table_storage(
-    tables: &[[u64; ENTRIES_PER_TABLE]],
-) -> Result<(), PagingError> {
+fn validate_table_storage(tables: &[[u64; ENTRIES_PER_TABLE]]) -> Result<(), PagingError> {
     if (tables.as_ptr() as usize) % PAGE_SIZE as usize != 0 {
         return Err(PagingError::MisalignedTableStorage);
     }
