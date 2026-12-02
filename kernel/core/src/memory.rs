@@ -267,6 +267,20 @@ pub enum BitmapAllocatorError {
     InvalidMemoryMap,
 }
 
+/// Errors returned while preparing a validated physical page-table frame pool.
+#[derive(Debug, Eq, PartialEq)]
+pub enum PageTablePoolError<E> {
+    /// The physical-address output buffer does not match the frame pool size.
+    AddressBufferLengthMismatch {
+        frames: usize,
+        addresses: usize,
+    },
+    /// One or more frames failed allocator ownership-state validation.
+    InvalidFrames(BitmapAllocatorError),
+    /// The architecture-specific page-table builder rejected the pool or mappings.
+    Build(E),
+}
+
 /// A compact bitmap allocator spanning all usable regions in the memory map.
 ///
 /// Bitmap bit 1 means allocated/unavailable; bit 0 means free. Bits are indexed
@@ -505,6 +519,40 @@ impl<'a> BitmapFrameAllocator<'a> {
         }
         Err(BitmapAllocatorError::FrameNotUsable)
     }
+}
+
+/// Validate an allocated page-table frame pool before invoking an architecture builder.
+///
+/// The address buffer is populated from the validated frames, so callers do not
+/// need to maintain a second, independently supplied list of physical addresses.
+/// The closure is not invoked unless the pool has matching lengths and every
+/// frame is allocated, usable, unreserved, and unique.
+///
+/// This does not prove that the caller-provided virtual table storage aliases
+/// these physical frames; that mapping relationship remains the caller's
+/// responsibility.
+pub fn build_with_validated_page_table_frames<T, E, F>(
+    allocator: &BitmapFrameAllocator<'_>,
+    frames: &[PhysFrame],
+    physical_addresses: &mut [u64],
+    build: F,
+) -> Result<T, PageTablePoolError<E>>
+where
+    F: FnOnce(&[u64]) -> Result<T, E>,
+{
+    if frames.len() != physical_addresses.len() {
+        return Err(PageTablePoolError::AddressBufferLengthMismatch {
+            frames: frames.len(),
+            addresses: physical_addresses.len(),
+        });
+    }
+    allocator
+        .validate_allocated_frames(frames)
+        .map_err(PageTablePoolError::InvalidFrames)?;
+    for (address, frame) in physical_addresses.iter_mut().zip(frames) {
+        *address = frame.start();
+    }
+    build(physical_addresses).map_err(PageTablePoolError::Build)
 }
 
 fn range_is_non_usable(regions: &[MemoryRegion], start: u64, end: u64) -> bool {
@@ -829,6 +877,100 @@ mod tests {
             allocator.validate_allocated_frames(&[PhysFrame { start: 0x9000 }]),
             Err(BitmapAllocatorError::FrameNotUsable)
         );
+    }
+
+    #[test]
+    fn page_table_builder_runs_only_after_frame_pool_validation() {
+        let map = [
+            region(0x4000, 0x4000, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+        ];
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let mut bitmap = [0u64; 1];
+        let mut allocator =
+            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
+        let first = allocator.allocate_frame().unwrap();
+        let second = allocator.allocate_frame().unwrap();
+        let frames = [first, second];
+        let mut addresses = [u64::MAX; 2];
+
+        let built = build_with_validated_page_table_frames(
+            &allocator,
+            &frames,
+            &mut addresses,
+            |validated_addresses| {
+                assert_eq!(validated_addresses, &[0x4000, 0x5000]);
+                Ok::<_, &'static str>(validated_addresses.len())
+            },
+        );
+        assert_eq!(built, Ok(2));
+        assert_eq!(addresses, [0x4000, 0x5000]);
+
+        allocator.free_frame(second).unwrap();
+        addresses = [u64::MAX; 2];
+        let mut builder_called = false;
+        let rejected = build_with_validated_page_table_frames(
+            &allocator,
+            &frames,
+            &mut addresses,
+            |_| {
+                builder_called = true;
+                Ok::<_, &'static str>(())
+            },
+        );
+        assert_eq!(
+            rejected,
+            Err(PageTablePoolError::InvalidFrames(
+                BitmapAllocatorError::FrameNotAllocated
+            ))
+        );
+        assert!(!builder_called);
+        assert_eq!(addresses, [u64::MAX; 2]);
+    }
+
+    #[test]
+    fn page_table_pool_rejects_mismatched_address_buffer_before_building() {
+        let map = [
+            region(0x4000, 0x2000, memory_kind::USABLE),
+            region(0x8000, 0x1000, memory_kind::BOOT_INFO),
+        ];
+        let storage = PhysicalRange::new(0x8000, 8).unwrap();
+        let mut bitmap = [0u64; 1];
+        let allocator =
+            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
+        let frame = {
+            let mut allocator = allocator;
+            allocator.allocate_frame().unwrap()
+        };
+        let mut bitmap = [0u64; 1];
+        let allocator =
+            BitmapFrameAllocator::new(&map, &[], storage, &mut bitmap).unwrap();
+        let frame = allocator
+            .regions
+            .first()
+            .map(|region| PhysFrame { start: region.physical_start })
+            .unwrap();
+        let mut addresses = [u64::MAX; 2];
+        let mut builder_called = false;
+
+        let rejected = build_with_validated_page_table_frames(
+            &allocator,
+            &[frame],
+            &mut addresses,
+            |_| {
+                builder_called = true;
+                Ok::<_, &'static str>(())
+            },
+        );
+        assert_eq!(
+            rejected,
+            Err(PageTablePoolError::AddressBufferLengthMismatch {
+                frames: 1,
+                addresses: 2,
+            })
+        );
+        assert!(!builder_called);
+        assert_eq!(addresses, [u64::MAX; 2]);
     }
 
     #[test]
