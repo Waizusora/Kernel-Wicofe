@@ -84,6 +84,7 @@ pub enum HandoffCpuStateError {
     InvalidTranslationConfiguration,
     InvalidMemoryAttributes,
     MisalignedTranslationTable,
+    TranslationRootMismatch,
 }
 
 /// Validate the CPU state against the AArch64 ABI v2 entry contract.
@@ -159,6 +160,31 @@ pub const fn validate_handoff_cpu_state(
         || state.ttbr1_el1 & !(TTBR_ADDRESS_MASK | (0xffff << 48)) != 0
     {
         return Err(HandoffCpuStateError::MisalignedTranslationTable);
+    }
+    Ok(())
+}
+
+
+/// Verify that the active TTBR roots match the validated translation-table roots.
+///
+/// ASID fields are intentionally ignored; only the 48-bit physical base is compared.
+pub const fn validate_handoff_translation_roots(
+    state: HandoffCpuState,
+    expected_ttbr0_root: u64,
+    expected_ttbr1_root: u64,
+) -> Result<(), HandoffCpuStateError> {
+    const TTBR_ADDRESS_MASK: u64 = 0x0000_ffff_ffff_f000;
+    if expected_ttbr0_root & 0xfff != 0
+        || expected_ttbr1_root & 0xfff != 0
+        || expected_ttbr0_root & !TTBR_ADDRESS_MASK != 0
+        || expected_ttbr1_root & !TTBR_ADDRESS_MASK != 0
+    {
+        return Err(HandoffCpuStateError::MisalignedTranslationTable);
+    }
+    if state.ttbr0_el1 & TTBR_ADDRESS_MASK != expected_ttbr0_root
+        || state.ttbr1_el1 & TTBR_ADDRESS_MASK != expected_ttbr1_root
+    {
+        return Err(HandoffCpuStateError::TranslationRootMismatch);
     }
     Ok(())
 }
@@ -310,5 +336,22 @@ mod tests {
     #[test]
     fn architecture_identifier_is_aarch64() {
         assert_eq!(ARCHITECTURE_ID, 2);
+    }
+
+    #[test]
+    fn validates_ttbr_roots_against_built_roots() {
+        let state = valid_handoff_state();
+        assert_eq!(
+            validate_handoff_translation_roots(state, 0x1000, 0x2000),
+            Ok(())
+        );
+        assert_eq!(
+            validate_handoff_translation_roots(state, 0x3000, 0x2000),
+            Err(HandoffCpuStateError::TranslationRootMismatch)
+        );
+        assert_eq!(
+            validate_handoff_translation_roots(state, 0x1001, 0x2000),
+            Err(HandoffCpuStateError::MisalignedTranslationTable)
+        );
     }
 }

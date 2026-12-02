@@ -14,6 +14,7 @@ pub const ARCHITECTURE_ID: u32 = 1;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HandoffCpuState {
     pub cr0: u64,
+    pub cr3: u64,
     pub cr4: u64,
     pub efer: u64,
     pub rflags: u64,
@@ -174,6 +175,7 @@ pub unsafe fn capture_descriptor_table_state() -> DescriptorTableState {
 #[cfg(target_arch = "x86_64")]
 pub unsafe fn capture_handoff_cpu_state() -> HandoffCpuState {
     let cr0: u64;
+    let cr3: u64;
     let cr4: u64;
     let rflags: u64;
     let cs: u16;
@@ -183,6 +185,7 @@ pub unsafe fn capture_handoff_cpu_state() -> HandoffCpuState {
     // SAFETY: the caller guarantees CPL 0; these instructions only read state.
     unsafe {
         core::arch::asm!("mov {}, cr0", out(reg) cr0, options(nomem, nostack, preserves_flags));
+        core::arch::asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags));
         core::arch::asm!("mov {}, cr4", out(reg) cr4, options(nomem, nostack, preserves_flags));
         core::arch::asm!("pushfq", "pop {}", out(reg) rflags, options(preserves_flags));
         core::arch::asm!("mov {0:x}, cs", out(reg) cs, options(nomem, nostack, preserves_flags));
@@ -197,6 +200,7 @@ pub unsafe fn capture_handoff_cpu_state() -> HandoffCpuState {
 
     HandoffCpuState {
         cr0,
+        cr3,
         cr4,
         efer: (u64::from(efer_high) << 32) | u64::from(efer_low),
         rflags,
@@ -214,6 +218,9 @@ pub enum HandoffCpuStateError {
     InterruptsEnabled,
     DirectionFlagSet,
     NotRunningAtKernelPrivilege,
+    UnsupportedPageTableMode,
+    InvalidPageTableRoot,
+    PageTableRootMismatch,
 }
 
 /// Validate the firmware CPU state against the x86_64 ABI v2 entry contract.
@@ -228,6 +235,9 @@ pub const fn validate_handoff_cpu_state(
     const CR0_WP: u64 = 1 << 16;
     const CR4_PAE: u64 = 1 << 5;
     const CR4_LA57: u64 = 1 << 12;
+    const CR4_PCIDE: u64 = 1 << 17;
+    const CR3_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
+    const CR3_CACHE_FLAGS: u64 = (1 << 3) | (1 << 4);
     const EFER_LME: u64 = 1 << 8;
     const EFER_LMA: u64 = 1 << 10;
     const RFLAGS_IF: u64 = 1 << 9;
@@ -245,6 +255,12 @@ pub const fn validate_handoff_cpu_state(
     if state.cr4 & CR4_LA57 != 0 {
         return Err(HandoffCpuStateError::FiveLevelPagingEnabled);
     }
+    if state.cr4 & CR4_PCIDE != 0 {
+        return Err(HandoffCpuStateError::UnsupportedPageTableMode);
+    }
+    if state.cr3 & !(CR3_ADDRESS_MASK | CR3_CACHE_FLAGS) != 0 {
+        return Err(HandoffCpuStateError::InvalidPageTableRoot);
+    }
     if state.efer & (EFER_LME | EFER_LMA) != (EFER_LME | EFER_LMA) {
         return Err(HandoffCpuStateError::LongModeDisabled);
     }
@@ -256,6 +272,27 @@ pub const fn validate_handoff_cpu_state(
     }
     if state.cs & 0b11 != 0 {
         return Err(HandoffCpuStateError::NotRunningAtKernelPrivilege);
+    }
+    Ok(())
+}
+
+
+/// Verify that the active CR3 root matches the root of the validated four-level table pool.
+///
+/// CR3 PWT/PCD cache-control bits are ignored when comparing the physical base.
+/// This contract deliberately excludes PCID and five-level paging.
+pub const fn validate_handoff_page_table_root(
+    state: HandoffCpuState,
+    expected_root_physical_address: u64,
+) -> Result<(), HandoffCpuStateError> {
+    const CR3_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
+    if expected_root_physical_address & 0xfff != 0
+        || expected_root_physical_address & !CR3_ADDRESS_MASK != 0
+    {
+        return Err(HandoffCpuStateError::InvalidPageTableRoot);
+    }
+    if state.cr3 & CR3_ADDRESS_MASK != expected_root_physical_address {
+        return Err(HandoffCpuStateError::PageTableRootMismatch);
     }
     Ok(())
 }
@@ -350,6 +387,7 @@ mod tests {
     fn valid_handoff_state() -> HandoffCpuState {
         HandoffCpuState {
             cr0: (1 << 31) | (1 << 16),
+            cr3: 0x1000,
             cr4: 1 << 5,
             efer: (1 << 8) | (1 << 10),
             rflags: 0x2,
@@ -639,5 +677,35 @@ mod tests {
     #[test]
     fn architecture_identifier_is_x86_64() {
         assert_eq!(ARCHITECTURE_ID, 1);
+    }
+
+    #[test]
+    fn validates_active_cr3_root_against_built_root() {
+        let state = valid_handoff_state();
+        assert_eq!(validate_handoff_page_table_root(state, 0x1000), Ok(()));
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0x2000),
+            Err(HandoffCpuStateError::PageTableRootMismatch)
+        );
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0x1001),
+            Err(HandoffCpuStateError::InvalidPageTableRoot)
+        );
+    }
+
+    #[test]
+    fn rejects_pcide_and_reserved_cr3_bits() {
+        let mut state = valid_handoff_state();
+        state.cr4 |= 1 << 17;
+        assert_eq!(
+            validate_handoff_cpu_state(state),
+            Err(HandoffCpuStateError::UnsupportedPageTableMode)
+        );
+        state = valid_handoff_state();
+        state.cr3 |= 1;
+        assert_eq!(
+            validate_handoff_cpu_state(state),
+            Err(HandoffCpuStateError::InvalidPageTableRoot)
+        );
     }
 }
