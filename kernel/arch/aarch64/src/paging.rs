@@ -501,7 +501,9 @@ pub fn validate_page_table_mappings(
     let mut expected_leaf_count = 0usize;
     for mapping in mappings {
         expected_leaf_count = expected_leaf_count
-            .checked_add(usize::try_from(mapping.page_count).map_err(|_| PagingError::AddressOverflow)?)
+            .checked_add(
+                usize::try_from(mapping.page_count).map_err(|_| PagingError::AddressOverflow)?,
+            )
             .ok_or(PagingError::AddressOverflow)?;
         for page in 0..mapping.page_count {
             let offset = page
