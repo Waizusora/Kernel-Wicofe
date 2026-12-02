@@ -28,6 +28,12 @@ pub enum PagingError {
     TablePoolExhausted,
     DuplicateMapping,
     ConflictingPhysicalMapping,
+    MissingBootInfoMapping,
+    InvalidBootInfoMapping,
+    MissingStackMapping,
+    InvalidStackMapping,
+    MissingInstructionMapping,
+    InvalidInstructionMapping,
     InvalidTableTopology,
     AddressOverflow,
 }
@@ -157,6 +163,57 @@ fn validate_physical_aliases(mappings: &[PageMapping]) -> Result<(), PagingError
             }
         }
     }
+    Ok(())
+}
+
+/// Validate that the kernel entry, stack, and BootInfo are mapped safely.
+///
+/// boot_info_address and instruction_pointer identify bytes that must be
+/// covered by their respective mappings. stack_pointer is the first byte
+/// above the active stack, so the byte immediately below it must be mapped.
+/// BootInfo is read-only/NX, the stack is writable/NX, and entry code is
+/// read-only/executable. This checks mapping metadata only; it does not prove
+/// that the supplied virtual table storage aliases the stated physical frames.
+pub fn validate_kernel_entry_mappings(
+    mappings: &[PageMapping],
+    boot_info_address: u64,
+    stack_pointer: u64,
+    instruction_pointer: u64,
+) -> Result<(), PagingError> {
+    for mapping in mappings {
+        validate_mapping(mapping)?;
+    }
+    validate_physical_aliases(mappings)?;
+
+    let stack_address = stack_pointer
+        .checked_sub(1)
+        .ok_or(PagingError::InvalidStackMapping)?;
+
+    let find_mapping = |address: u64| -> Option<&PageMapping> {
+        mappings.iter().find(|mapping| {
+            let length = mapping.page_count.checked_mul(PAGE_SIZE);
+            let end = length.and_then(|size| mapping.virtual_start.checked_add(size));
+            end.is_some_and(|end| mapping.virtual_start <= address && address < end)
+        })
+    };
+
+    let boot_info = find_mapping(boot_info_address)
+        .ok_or(PagingError::MissingBootInfoMapping)?;
+    if boot_info.writable || boot_info.executable {
+        return Err(PagingError::InvalidBootInfoMapping);
+    }
+
+    let stack = find_mapping(stack_address).ok_or(PagingError::MissingStackMapping)?;
+    if !stack.writable || stack.executable {
+        return Err(PagingError::InvalidStackMapping);
+    }
+
+    let instruction = find_mapping(instruction_pointer)
+        .ok_or(PagingError::MissingInstructionMapping)?;
+    if instruction.writable || !instruction.executable {
+        return Err(PagingError::InvalidInstructionMapping);
+    }
+
     Ok(())
 }
 
@@ -884,4 +941,118 @@ mod tests {
         ];
         assert_eq!(validate_physical_aliases(&mappings), Ok(()));
     }
+
+    fn entry_mapping_fixtures() -> [PageMapping; 3] {
+        [
+            PageMapping {
+                virtual_start: 0x1000,
+                physical_start: 0x8000,
+                page_count: 1,
+                writable: false,
+                executable: false,
+                attribute_index: 0,
+            },
+            PageMapping {
+                virtual_start: 0x2000,
+                physical_start: 0x9000,
+                page_count: 1,
+                writable: true,
+                executable: false,
+                attribute_index: 0,
+            },
+            PageMapping {
+                virtual_start: 0xffff_8000_0000_0000,
+                physical_start: 0xa000,
+                page_count: 1,
+                writable: false,
+                executable: true,
+                attribute_index: 0,
+            },
+        ]
+    }
+
+    #[test]
+    fn accepts_entry_stack_and_boot_info_with_safe_permissions() {
+        assert_eq!(
+            validate_kernel_entry_mappings(
+                &entry_mapping_fixtures(),
+                0x1000,
+                0x3000,
+                0xffff_8000_0000_0000,
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn rejects_missing_boot_info_mapping() {
+        let mappings = &entry_mapping_fixtures()[1..];
+        assert_eq!(
+            validate_kernel_entry_mappings(mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::MissingBootInfoMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_writable_boot_info_mapping() {
+        let mut mappings = entry_mapping_fixtures();
+        mappings[0].writable = true;
+        assert_eq!(
+            validate_kernel_entry_mappings(&mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::InvalidBootInfoMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_missing_stack_mapping() {
+        let mappings = &entry_mapping_fixtures()[..1];
+        assert_eq!(
+            validate_kernel_entry_mappings(mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::MissingStackMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_executable_stack_mapping() {
+        let mut mappings = entry_mapping_fixtures();
+        mappings[1].executable = true;
+        assert_eq!(
+            validate_kernel_entry_mappings(&mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::InvalidStackMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_missing_instruction_mapping() {
+        let mappings = &entry_mapping_fixtures()[..2];
+        assert_eq!(
+            validate_kernel_entry_mappings(mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::MissingInstructionMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_writable_instruction_mapping() {
+        let mut mappings = entry_mapping_fixtures();
+        mappings[2].writable = true;
+        assert_eq!(
+            validate_kernel_entry_mappings(&mappings, 0x1000, 0x3000, 0xffff_8000_0000_0000),
+            Err(PagingError::InvalidInstructionMapping)
+        );
+    }
+
+    #[test]
+    fn rejects_zero_stack_pointer() {
+        assert_eq!(
+            validate_kernel_entry_mappings(
+                &entry_mapping_fixtures(),
+                0x1000,
+                0,
+                0xffff_8000_0000_0000,
+            ),
+            Err(PagingError::InvalidStackMapping)
+        );
+    }
+
+
 }
