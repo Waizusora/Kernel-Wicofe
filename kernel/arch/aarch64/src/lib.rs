@@ -146,7 +146,7 @@ pub const fn validate_handoff_cpu_state(
         || (state.tcr_el1 & TCR_IRGN1_MASK) >> 24 != TCR_WBWA
         || (state.tcr_el1 & TCR_ORGN1_MASK) >> 26 != TCR_WBWA
         || (state.tcr_el1 & TCR_SH1_MASK) >> 28 != TCR_INNER_SHAREABLE
-        || state.tcr_el1 & TCR_IPS_MASK < TCR_IPS_48BIT
+        || (state.tcr_el1 & TCR_IPS_MASK) != TCR_IPS_48BIT
         || state.tcr_el1 & (TCR_TBI0 | TCR_TBI1 | TCR_DS) != 0
     {
         return Err(HandoffCpuStateError::InvalidTranslationConfiguration);
@@ -300,6 +300,12 @@ mod tests {
         );
         state = valid_handoff_state();
         state.tcr_el1 = (state.tcr_el1 & !TCR_IPS_MASK) | (0b100 << 32);
+        assert_eq!(
+            validate_handoff_cpu_state(state),
+            Err(HandoffCpuStateError::InvalidTranslationConfiguration)
+        );
+        state = valid_handoff_state();
+        state.tcr_el1 = (state.tcr_el1 & !TCR_IPS_MASK) | (0b110 << 32);
         assert_eq!(
             validate_handoff_cpu_state(state),
             Err(HandoffCpuStateError::InvalidTranslationConfiguration)
