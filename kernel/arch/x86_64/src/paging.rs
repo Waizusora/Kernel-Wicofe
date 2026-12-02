@@ -456,9 +456,7 @@ pub fn validate_page_table_mappings(
         .iter()
         .take(used_table_count)
         .flat_map(|table| table.iter())
-        .filter(|entry| {
-            **entry & PRESENT != 0 && **entry & (WRITABLE | NO_EXECUTE) != WRITABLE
-        })
+        .filter(|entry| **entry & PRESENT != 0 && **entry & (WRITABLE | NO_EXECUTE) != WRITABLE)
         .count();
     if actual_leaf_count != expected_leaf_count {
         return Err(PagingError::MappingDescriptorMismatch);
