@@ -176,8 +176,7 @@ pub fn validate_kernel_entry_mappings(
         })
     };
 
-    let boot_info = find_mapping(boot_info_address)
-        .ok_or(PagingError::MissingBootInfoMapping)?;
+    let boot_info = find_mapping(boot_info_address).ok_or(PagingError::MissingBootInfoMapping)?;
     if boot_info.writable || boot_info.executable {
         return Err(PagingError::InvalidBootInfoMapping);
     }
@@ -187,8 +186,8 @@ pub fn validate_kernel_entry_mappings(
         return Err(PagingError::InvalidStackMapping);
     }
 
-    let instruction = find_mapping(instruction_pointer)
-        .ok_or(PagingError::MissingInstructionMapping)?;
+    let instruction =
+        find_mapping(instruction_pointer).ok_or(PagingError::MissingInstructionMapping)?;
     if instruction.writable || !instruction.executable {
         return Err(PagingError::InvalidInstructionMapping);
     }
@@ -937,6 +936,4 @@ mod tests {
             Err(PagingError::InvalidStackMapping)
         );
     }
-
-
 }
