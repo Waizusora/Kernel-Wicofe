@@ -1116,7 +1116,10 @@ mod tests {
             attribute_index: 0,
         }];
         let used = build_page_tables(&mut tables.0, &addresses, &mappings).unwrap();
-        assert_eq!(validate_page_table_memory_attributes(&tables, used, 0xff), Ok(()));
+        assert_eq!(
+            validate_page_table_memory_attributes(&tables, used, 0xff),
+            Ok(())
+        );
         assert_eq!(
             validate_page_table_memory_attributes(&tables, used, 0),
             Err(PagingError::InvalidMemoryAttributes)
