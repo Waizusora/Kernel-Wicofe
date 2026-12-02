@@ -149,7 +149,9 @@ fn validate_physical_aliases(mappings: &[PageMapping]) -> Result<(), PagingError
                 .ok_or(PagingError::AddressOverflow)?;
             if left.physical_start < right_end
                 && right.physical_start < left_end
-                && (left.writable != right.writable || left.executable != right.executable || left.attribute_index != right.attribute_index)
+                && (left.writable != right.writable
+                    || left.executable != right.executable
+                    || left.attribute_index != right.attribute_index)
             {
                 return Err(PagingError::ConflictingPhysicalMapping);
             }
