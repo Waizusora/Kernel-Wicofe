@@ -24,6 +24,7 @@ pub enum PagingError {
     WritableExecutable,
     EmptyTablePool,
     InvalidTablePool,
+    MisalignedTableStorage,
     TablePoolExhausted,
     DuplicateMapping,
     InvalidTableTopology,
@@ -149,6 +150,8 @@ pub fn required_table_capacity(mappings: &[PageMapping]) -> Result<usize, Paging
 
 /// Build mappings into a caller-provided pool of zeroed tables.
 /// Address zero in the physical-address slice is the root L0 table.
+/// The virtual storage slice must be page-aligned; its physical backing must
+/// correspond, in order, to the supplied physical-address slice.
 pub fn build_page_tables(
     tables: &mut [[u64; ENTRIES_PER_TABLE]],
     table_physical_addresses: &[u64],
@@ -157,6 +160,7 @@ pub fn build_page_tables(
     if tables.is_empty() || tables.len() != table_physical_addresses.len() {
         return Err(PagingError::EmptyTablePool);
     }
+    validate_table_storage(tables)?;
     for (index, address) in table_physical_addresses.iter().enumerate() {
         if address % PAGE_SIZE != 0
             || address & !OUTPUT_ADDRESS_MASK != 0
@@ -232,6 +236,23 @@ pub fn build_page_tables(
     result
 }
 
+/// Verify that the virtual backing slice is page-aligned and spans whole tables.
+fn validate_table_storage(
+    tables: &[[u64; ENTRIES_PER_TABLE]],
+) -> Result<(), PagingError> {
+    if (tables.as_ptr() as usize) % PAGE_SIZE as usize != 0 {
+        return Err(PagingError::MisalignedTableStorage);
+    }
+    let bytes = tables
+        .len()
+        .checked_mul(core::mem::size_of::<[u64; ENTRIES_PER_TABLE]>())
+        .ok_or(PagingError::AddressOverflow)?;
+    (tables.as_ptr() as usize)
+        .checked_add(bytes)
+        .ok_or(PagingError::AddressOverflow)?;
+    Ok(())
+}
+
 /// Validate that every intermediate descriptor forms a unique tree inside the used pool.
 ///
 /// This builder sets ACCESS_FLAG on every leaf page and leaves it clear on
@@ -249,6 +270,7 @@ pub fn validate_page_table_topology(
     {
         return Err(PagingError::InvalidTableTopology);
     }
+    validate_table_storage(tables).map_err(|_| PagingError::InvalidTableTopology)?;
 
     for (index, address) in table_physical_addresses.iter().enumerate() {
         if address % PAGE_SIZE != 0
@@ -342,12 +364,56 @@ pub fn validate_page_table_topology(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::ops::{Deref, DerefMut};
+
+    #[repr(C, align(4096))]
+    struct AlignedTables<const N: usize>([[u64; ENTRIES_PER_TABLE]; N]);
+
+    impl<const N: usize> AlignedTables<N> {
+        fn new(fill: u64) -> Self {
+            Self([[fill; ENTRIES_PER_TABLE]; N])
+        }
+    }
+
+    impl<const N: usize> Deref for AlignedTables<N> {
+        type Target = [[u64; ENTRIES_PER_TABLE]; N];
+
+        fn deref(&self) -> &Self::Target {
+            &self.0
+        }
+    }
+
+    impl<const N: usize> DerefMut for AlignedTables<N> {
+        fn deref_mut(&mut self) -> &mut Self::Target {
+            &mut self.0
+        }
+    }
 
     fn table_index(addresses: &[u64], entry: u64) -> usize {
         addresses
             .iter()
             .position(|address| *address == (entry & OUTPUT_ADDRESS_MASK))
             .unwrap()
+    }
+
+    #[test]
+    fn rejects_misaligned_virtual_table_storage_before_mutation() {
+        #[repr(C, align(4096))]
+        struct RawStorage([u64; ENTRIES_PER_TABLE + 1]);
+
+        let mut raw = RawStorage([u64::MAX; ENTRIES_PER_TABLE + 1]);
+        // SAFETY: offsetting by one u64 leaves exactly one table-sized range
+        // inside RawStorage; the resulting pointer is deliberately 8-byte,
+        // rather than 4096-byte, aligned.
+        let table_ptr = unsafe { raw.0.as_mut_ptr().add(1).cast::<[u64; ENTRIES_PER_TABLE]>() };
+        // SAFETY: the range is in-bounds, properly aligned for u64 entries,
+        // and exclusively borrowed for the lifetime of this slice.
+        let tables = unsafe { core::slice::from_raw_parts_mut(table_ptr, 1) };
+        assert_eq!(
+            build_page_tables(tables, &[0x1000], &[]),
+            Err(PagingError::MisalignedTableStorage)
+        );
+        assert!(raw.0.iter().all(|entry| *entry == u64::MAX));
     }
 
     #[test]
@@ -400,7 +466,7 @@ mod tests {
 
     #[test]
     fn builds_low_half_identity_mapping() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         let mapping = PageMapping {
             virtual_start: 0x4000_0000,
@@ -485,7 +551,7 @@ mod tests {
             Err(PagingError::InvalidAttributeIndex)
         );
 
-        let mut tables = [[u64::MAX; ENTRIES_PER_TABLE]; 4];
+        let mut tables = AlignedTables::<4>::new(u64::MAX);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000];
         assert_eq!(
             build_page_tables(&mut tables, &addresses, &[wx]),
@@ -528,7 +594,7 @@ mod tests {
                 .iter()
                 .all(|table| table.iter().all(|entry| *entry == 0))
         );
-        let mut short = [[0u64; ENTRIES_PER_TABLE]; 3];
+        let mut short = AlignedTables::<3>::new(0);
         assert_eq!(
             build_page_tables(&mut short, &addresses[..3], &[valid]),
             Err(PagingError::TablePoolExhausted)
@@ -542,7 +608,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_table_pool_and_noncanonical_address() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 2];
+        let mut tables = AlignedTables::<2>::new(0);
         assert_eq!(
             build_page_tables(&mut tables, &[0x1000, 0x1000], &[]),
             Err(PagingError::InvalidTablePool)
@@ -701,7 +767,7 @@ mod tests {
 
     #[test]
     fn rejects_descriptors_in_unused_pool_pages() {
-        let mut tables = [[0u64; ENTRIES_PER_TABLE]; 5];
+        let mut tables = AlignedTables::<5>::new(0);
         let addresses = [0x1000, 0x2000, 0x3000, 0x4000, 0x5000];
         let mapping = PageMapping {
             virtual_start: 0xffff_0000_0000_0000,
