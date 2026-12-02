@@ -1121,7 +1121,7 @@ mod tests {
             Ok(())
         );
         assert_eq!(
-            validate_page_table_memory_attributes(&tables, used, 0),
+            validate_page_table_memory_attributes(&tables.0, used, 0),
             Err(PagingError::InvalidMemoryAttributes)
         );
         let indexes = translation_table_indices(0x4000).unwrap();
@@ -1130,7 +1130,7 @@ mod tests {
         let l3 = table_index(&addresses, tables[l2][indexes[2]]);
         tables[l3][indexes[3]] |= 1 << ATTR_INDEX_SHIFT;
         assert_eq!(
-            validate_page_table_memory_attributes(&tables, used, 0xff),
+            validate_page_table_memory_attributes(&tables.0, used, 0xff),
             Err(PagingError::InvalidMemoryAttributes)
         );
     }
