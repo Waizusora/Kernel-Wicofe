@@ -1888,20 +1888,33 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
 
     match loaded_kernel {
         Ok((kernel, tables, mut prepared)) => {
-            let _kernel_handoff_metadata = (
-                prepared.info as u64,
-                prepared.regions as u64,
-                prepared.region_count,
-                kernel.physical_base,
-                kernel.virtual_base,
-                kernel.image_size,
-                kernel.entry,
-                tables.root_physical_address,
-                tables.used_table_count,
-                tables.bootstrap_stack_base,
-                tables.bootstrap_stack_top,
-                tables.bootstrap_stack_pages,
-            );
+            // Validate the complete x86_64 transition inputs while firmware
+            // services are still available. This is a pure preflight only:
+            // CR3, GDTR, segment selectors, and RSP remain unchanged here.
+            #[cfg(target_arch = "x86_64")]
+            {
+                let transition_plan = wicofe_kernel_x86_64::KernelTransitionPlan {
+                    entry: wicofe_kernel_x86_64::KernelEntryState {
+                        boot_info: prepared.info as u64,
+                        stack_pointer: tables.bootstrap_stack_top,
+                        instruction_pointer: kernel.entry,
+                        rflags: 0x2,
+                        cs: wicofe_kernel_x86_64::KERNEL_CODE_SELECTOR,
+                        ss: wicofe_kernel_x86_64::KERNEL_DATA_SELECTOR,
+                        ds: wicofe_kernel_x86_64::KERNEL_DATA_SELECTOR,
+                        es: wicofe_kernel_x86_64::KERNEL_DATA_SELECTOR,
+                    },
+                    page_table_root: tables.root_physical_address,
+                    gdt_base: tables.gdt_physical_address,
+                    gdt_mapped_size: UEFI_PAGE_SIZE,
+                };
+                if wicofe_kernel_x86_64::validate_kernel_transition_plan(transition_plan)
+                    .is_err()
+                {
+                    let _ = print_message(system_table, ERROR_MESSAGE);
+                    return EFI_INVALID_PARAMETER;
+                }
+            }
             if let Err(status) = preflight_firmware_cpu_state() {
                 let _ = print_message(system_table, ERROR_MESSAGE);
                 return status;
