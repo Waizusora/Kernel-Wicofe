@@ -1908,9 +1908,7 @@ pub extern "efiapi" fn efi_main(image_handle: Handle, system_table: *mut SystemT
                     gdt_base: tables.gdt_physical_address,
                     gdt_mapped_size: UEFI_PAGE_SIZE,
                 };
-                if wicofe_kernel_x86_64::validate_kernel_transition_plan(transition_plan)
-                    .is_err()
-                {
+                if wicofe_kernel_x86_64::validate_kernel_transition_plan(transition_plan).is_err() {
                     let _ = print_message(system_table, ERROR_MESSAGE);
                     return EFI_INVALID_PARAMETER;
                 }
