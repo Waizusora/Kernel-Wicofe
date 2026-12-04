@@ -105,6 +105,12 @@ pub enum DescriptorTableStateError {
     CodeSelectorUsesLdt,
     CodeSelectorPrivilegeMismatch,
     CodeDescriptorOutsideTable,
+    NullStackSelector,
+    StackSelectorUsesLdt,
+    StackSelectorPrivilegeMismatch,
+    StackDescriptorOutsideTable,
+    DataSelectorUsesLdt,
+    DataDescriptorOutsideTable,
     DescriptorTableAddressOverflow,
 }
 
@@ -130,6 +136,40 @@ pub const fn validate_descriptor_table_state(
     let descriptor_end = (state.cs & !0b111) as u32 + 7;
     if descriptor_end > state.limit as u32 {
         return Err(DescriptorTableStateError::CodeDescriptorOutsideTable);
+    }
+
+    // SS must name a non-null ring-0 GDT entry. Its descriptor contents are
+    // intentionally not decoded here; this is a firmware-state bounds check.
+    if state.ss & !0b11 == 0 {
+        return Err(DescriptorTableStateError::NullStackSelector);
+    }
+    if state.ss & (1 << 2) != 0 {
+        return Err(DescriptorTableStateError::StackSelectorUsesLdt);
+    }
+    if state.ss & 0b11 != 0 {
+        return Err(DescriptorTableStateError::StackSelectorPrivilegeMismatch);
+    }
+    let stack_descriptor_end = (state.ss & !0b111) as u32 + 7;
+    if stack_descriptor_end > state.limit as u32 {
+        return Err(DescriptorTableStateError::StackDescriptorOutsideTable);
+    }
+
+    // DS and ES may legitimately be null in long mode. A non-null selector
+    // must refer to a GDT entry because this snapshot does not capture LDTR.
+    let data_selectors = [state.ds, state.es];
+    let mut index = 0;
+    while index < data_selectors.len() {
+        let selector = data_selectors[index];
+        if selector & !0b11 != 0 {
+            if selector & (1 << 2) != 0 {
+                return Err(DescriptorTableStateError::DataSelectorUsesLdt);
+            }
+            let data_descriptor_end = (selector & !0b111) as u32 + 7;
+            if data_descriptor_end > state.limit as u32 {
+                return Err(DescriptorTableStateError::DataDescriptorOutsideTable);
+            }
+        }
+        index += 1;
     }
     Ok(())
 }
@@ -695,6 +735,52 @@ mod tests {
         assert_eq!(
             validate_descriptor_table_state(state),
             Err(DescriptorTableStateError::DescriptorTableAddressOverflow)
+        );
+    }
+
+    #[test]
+    fn validates_stack_and_data_selectors_against_gdt_bounds() {
+        let mut state = DescriptorTableState {
+            base: 0x1000,
+            limit: 0x17,
+            cs: 0x8,
+            ss: 0x10,
+            ds: 0,
+            es: 0x10,
+        };
+        assert_eq!(validate_descriptor_table_state(state), Ok(()));
+
+        state.ss = 0;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::NullStackSelector)
+        );
+        state.ss = 0x14;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::StackSelectorUsesLdt)
+        );
+        state.ss = 0x13;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::StackSelectorPrivilegeMismatch)
+        );
+        state.ss = 0x18;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::StackDescriptorOutsideTable)
+        );
+
+        state.ss = 0x10;
+        state.ds = 0x14;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::DataSelectorUsesLdt)
+        );
+        state.ds = 0x18;
+        assert_eq!(
+            validate_descriptor_table_state(state),
+            Err(DescriptorTableStateError::DataDescriptorOutsideTable)
         );
     }
 

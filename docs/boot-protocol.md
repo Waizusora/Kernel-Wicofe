@@ -256,8 +256,13 @@ capture primitives and pure validators for the ABI v2 kernel-entry state.
 WBL invokes a separate firmware preflight after page-table preparation:
 
 - x86-64 capture verifies that firmware is executing at CPL 0 with paging,
-  PAE, and long mode active. It deliberately does not require firmware
-  interrupt or direction-flag state to match the kernel-entry ABI.
+  PAE, and long mode active. The descriptor-table preflight checks that CS
+  and SS reference in-bounds GDT entries, that SS is a ring-0 selector, and
+  that each non-null DS/ES selector references an in-bounds GDT entry. Null
+  DS/ES selectors are accepted; LDT selectors are rejected because WBL does
+  not capture or validate LDTR state. Descriptor contents are not decoded.
+  Firmware interrupt or direction-flag state is not required to match the
+  kernel-entry ABI.
 - AArch64 capture requires firmware to be executing in AArch64 state at EL1
   before reading EL1-only registers. EL2 firmware is rejected; an EL2-to-EL1
   transition is not implemented.
