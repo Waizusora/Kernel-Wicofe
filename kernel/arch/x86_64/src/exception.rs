@@ -14,8 +14,7 @@ pub const EXCEPTION_REGISTER_FRAME_SIZE: usize = EXCEPTION_SAVED_GPR_COUNT * 8;
 
 /// Offset from the saved-register frame base to the normalized exception
 /// frame (vector/error-code/RIP/CS/RFLAGS and optional stack-switch tail).
-pub const EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET: usize =
-    EXCEPTION_REGISTER_FRAME_SIZE;
+pub const EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET: usize = EXCEPTION_REGISTER_FRAME_SIZE;
 
 /// General-purpose register values in the exact memory order expected after
 /// a future stub pushes registers in this order:
