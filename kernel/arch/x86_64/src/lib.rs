@@ -117,6 +117,25 @@ pub const IDT_INTERRUPT_GATE_ATTRIBUTES: u8 = 0x8e;
 /// Present, DPL-0, 64-bit trap-gate attributes.
 pub const IDT_TRAP_GATE_ATTRIBUTES: u8 = 0x8f;
 
+/// Number of architecturally assigned exception vectors (0 through 31).
+pub const X86_EXCEPTION_VECTOR_COUNT: u8 = 32;
+
+/// Return whether an exception vector has a CPU-pushed error-code slot.
+///
+/// `Some(true)` means the processor pushes an error code; `Some(false)`
+/// means it does not. `None` means the vector is not in the exception range.
+/// Vector 29 is #VC (when implemented by the processor); vector 30 is #SX.
+pub const fn exception_vector_has_error_code(vector: u8) -> Option<bool> {
+    if vector >= X86_EXCEPTION_VECTOR_COUNT {
+        return None;
+    }
+
+    match vector {
+        8 | 10 | 11 | 12 | 13 | 14 | 17 | 21 | 29 | 30 => Some(true),
+        _ => Some(false),
+    }
+}
+
 /// One 16-byte IA-32e IDT gate descriptor.
 #[repr(C, packed)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -136,7 +155,8 @@ impl IdtGate {
         Self {
             offset_low: handler as u16,
             selector: KERNEL_CODE_SELECTOR,
-            ist: ist_index & 0x7,
+            // Preserve invalid high bits so validation can reject them; never mask silently.
+            ist: ist_index,
             attributes,
             offset_middle: (handler >> 16) as u16,
             offset_high: (handler >> 32) as u32,
@@ -1025,6 +1045,33 @@ mod tests {
             validate_descriptor_table_state(state),
             Err(DescriptorTableStateError::DataDescriptorOutsideTable)
         );
+    }
+
+    #[test]
+    fn exception_error_code_metadata_matches_architectural_vectors() {
+        let error_code_vectors = [8, 10, 11, 12, 13, 14, 17, 21, 29, 30];
+        let mut vector = 0u8;
+        while vector < X86_EXCEPTION_VECTOR_COUNT {
+            let mut expected = false;
+            let mut index = 0;
+            while index < error_code_vectors.len() {
+                if vector == error_code_vectors[index] {
+                    expected = true;
+                }
+                index += 1;
+            }
+            assert_eq!(exception_vector_has_error_code(vector), Some(expected));
+            vector += 1;
+        }
+        assert_eq!(exception_vector_has_error_code(32), None);
+        assert_eq!(exception_vector_has_error_code(u8::MAX), None);
+    }
+
+    #[test]
+    fn idt_constructor_preserves_invalid_ist_bits_for_validation() {
+        let gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0x08);
+        assert_eq!(gate.ist, 0x08);
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidIstIndex));
     }
 
     #[test]

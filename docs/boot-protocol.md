@@ -176,8 +176,15 @@ not loaded: the current UEFI path does not execute LGDT or reload CS/SS/DS/ES.
 The architecture crate defines the 16-byte IA-32e IDT gate layout and pure
 validators for present ring-0 interrupt/trap gates, kernel-half canonical
 handler addresses, the kernel code selector, IST index, and reserved bits.
-It also validates the complete 256-entry (4 KiB) IDT backing range and its
-LIDT operand. This is descriptor preparation only: no IDT is allocated or
+The gate constructor preserves the supplied IST byte so malformed reserved
+bits remain detectable instead of being silently masked. A separate exception
+metadata helper identifies the vectors for which the processor pushes an
+error-code slot: 8, 10–14, 17, 21, 29, and 30. Vector 29 denotes #VC on
+processors implementing it. Vectors outside 0–31 are not exceptions. This
+metadata is intended to let future assembly stubs normalize their stack
+layout; it does not implement those stubs or define a complete saved-register
+frame. It also validates the complete 256-entry (4 KiB) IDT backing range and
+its LIDT operand. This is descriptor preparation only: no IDT is allocated or
 loaded, no exception handler is installed, and no interrupt is unmasked.
 Kernel MUST establish its own GDT, IDT, and page-table policy before relying
 on firmware-created descriptor state. The initial stack is temporary and
