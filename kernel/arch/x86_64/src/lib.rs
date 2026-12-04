@@ -718,20 +718,20 @@ mod tests {
         // P, DPL, S, executable/readable type, L, D/B, G, and base/limit
         // bits are all part of the fixed ABI descriptor contract.
         let changed_bits = [
-            1u32 << 47, // Present
-            1u32 << 45, // DPL
-            1u32 << 44, // Descriptor type (S)
-            1u32 << 43, // Executable type
-            1u32 << 53, // Long mode
-            1u32 << 54, // Default operand size
-            1u32 << 55, // Granularity
-            1u32 << 32, // Base
-            1u32 << 48, // Limit
+            1u64 << 47, // Present
+            1u64 << 45, // DPL
+            1u64 << 44, // Descriptor type (S)
+            1u64 << 43, // Executable type
+            1u64 << 53, // Long mode
+            1u64 << 54, // Default operand size
+            1u64 << 55, // Granularity
+            1u64 << 32, // Base
+            1u64 << 48, // Limit
         ];
         let mut index = 0;
         while index < changed_bits.len() {
             let mut gdt = KERNEL_GDT;
-            gdt.entries[1] ^= changed_bits[index] as u64;
+            gdt.entries[1] ^= changed_bits[index];
             assert_eq!(
                 validate_kernel_gdt(&gdt),
                 Err(KernelGdtError::InvalidCodeDescriptor)
@@ -743,20 +743,20 @@ mod tests {
     #[test]
     fn kernel_gdt_validator_rejects_each_changed_data_attribute() {
         let changed_bits = [
-            1u32 << 47, // Present
-            1u32 << 45, // DPL
-            1u32 << 44, // Descriptor type (S)
-            1u32 << 41, // Writable data type
-            1u32 << 55, // Granularity
-            1u32 << 54, // Default operand size
-            1u32 << 53, // Long mode (reserved for data segment)
-            1u32 << 32, // Base
-            1u32 << 48, // Limit
+            1u64 << 47, // Present
+            1u64 << 45, // DPL
+            1u64 << 44, // Descriptor type (S)
+            1u64 << 41, // Writable data type
+            1u64 << 55, // Granularity
+            1u64 << 54, // Default operand size
+            1u64 << 53, // Long mode (reserved for data segment)
+            1u64 << 32, // Base
+            1u64 << 48, // Limit
         ];
         let mut index = 0;
         while index < changed_bits.len() {
             let mut gdt = KERNEL_GDT;
-            gdt.entries[2] ^= changed_bits[index] as u64;
+            gdt.entries[2] ^= changed_bits[index];
             assert_eq!(
                 validate_kernel_gdt(&gdt),
                 Err(KernelGdtError::InvalidDataDescriptor)
