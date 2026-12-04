@@ -59,8 +59,7 @@ pub struct ExceptionStubRegisterFrame {
 }
 
 /// Byte offset of the normalized exception frame within the complete stub frame.
-pub const EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET: usize =
-    EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET;
+pub const EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET: usize = EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET;
 
 /// Complete fixed portion of the exception frame after all 15 GPRs are saved.
 #[repr(C)]
@@ -79,8 +78,7 @@ pub struct ExceptionStubFrameWithStackSwitch {
 }
 
 /// Size of the fixed GPR + normalized exception frame.
-pub const EXCEPTION_STUB_FRAME_SIZE: usize =
-    core::mem::size_of::<ExceptionStubFrame>();
+pub const EXCEPTION_STUB_FRAME_SIZE: usize = core::mem::size_of::<ExceptionStubFrame>();
 
 /// Size of the frame when the processor also supplied old RSP and SS.
 pub const EXCEPTION_STUB_FRAME_STACK_SWITCH_SIZE: usize =
@@ -97,16 +95,10 @@ pub const EXCEPTION_STUB_CS_OFFSET: usize =
     EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET + crate::EXCEPTION_FRAME_CS_OFFSET;
 pub const EXCEPTION_STUB_RFLAGS_OFFSET: usize =
     EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET + crate::EXCEPTION_FRAME_RFLAGS_OFFSET;
-pub const EXCEPTION_STUB_OLD_RSP_OFFSET: usize =
-    EXCEPTION_STUB_FRAME_SIZE + core::mem::offset_of!(
-        crate::ExceptionStubStackSwitchFrame,
-        stack_pointer
-    );
-pub const EXCEPTION_STUB_OLD_SS_OFFSET: usize =
-    EXCEPTION_STUB_FRAME_SIZE + core::mem::offset_of!(
-        crate::ExceptionStubStackSwitchFrame,
-        stack_segment
-    );
+pub const EXCEPTION_STUB_OLD_RSP_OFFSET: usize = EXCEPTION_STUB_FRAME_SIZE
+    + core::mem::offset_of!(crate::ExceptionStubStackSwitchFrame, stack_pointer);
+pub const EXCEPTION_STUB_OLD_SS_OFFSET: usize = EXCEPTION_STUB_FRAME_SIZE
+    + core::mem::offset_of!(crate::ExceptionStubStackSwitchFrame, stack_segment);
 
 #[cfg(test)]
 mod tests {
@@ -116,8 +108,14 @@ mod tests {
     fn complete_exception_frame_has_exact_size_and_offsets() {
         assert_eq!(core::mem::size_of::<ExceptionStubFrame>(), 160);
         assert_eq!(core::mem::align_of::<ExceptionStubFrame>(), 8);
-        assert_eq!(core::mem::size_of::<ExceptionStubFrameWithStackSwitch>(), 176);
-        assert_eq!(core::mem::align_of::<ExceptionStubFrameWithStackSwitch>(), 8);
+        assert_eq!(
+            core::mem::size_of::<ExceptionStubFrameWithStackSwitch>(),
+            176
+        );
+        assert_eq!(
+            core::mem::align_of::<ExceptionStubFrameWithStackSwitch>(),
+            8
+        );
         assert_eq!(EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET, 120);
         assert_eq!(EXCEPTION_STUB_FRAME_SIZE, 160);
         assert_eq!(EXCEPTION_STUB_FRAME_STACK_SWITCH_SIZE, 176);
@@ -132,11 +130,20 @@ mod tests {
 
     #[test]
     fn stack_switch_tail_is_appended_only_in_extended_frame() {
-        assert_eq!(core::mem::offset_of!(ExceptionStubFrameWithStackSwitch, common), 0);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFrameWithStackSwitch, stack_switch), 160);
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFrameWithStackSwitch, common),
+            0
+        );
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFrameWithStackSwitch, stack_switch),
+            160
+        );
         assert_eq!(EXCEPTION_STUB_OLD_RSP_OFFSET, 160);
         assert_eq!(EXCEPTION_STUB_OLD_SS_OFFSET, 168);
-        assert_eq!(core::mem::size_of::<crate::ExceptionStubStackSwitchFrame>(), 16);
+        assert_eq!(
+            core::mem::size_of::<crate::ExceptionStubStackSwitchFrame>(),
+            16
+        );
     }
 
     #[test]
