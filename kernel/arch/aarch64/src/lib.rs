@@ -81,6 +81,7 @@ pub enum HandoffCpuStateError {
     NotAarch64State,
     ExceptionsNotMasked,
     TranslationDisabled,
+    InvalidExecutionConfiguration,
     InvalidTranslationConfiguration,
     InvalidMemoryAttributes,
     MisalignedTranslationTable,
@@ -99,6 +100,7 @@ pub const fn validate_handoff_cpu_state(
     const CURRENT_EL1: u64 = 0b01 << 2;
     const DAIF_MASK: u64 = 0b1111 << 6;
     const SCTLR_M: u64 = 1;
+    const SCTLR_EE: u64 = 1 << 25;
     const TCR_T0SZ_MASK: u64 = 0b11_1111;
     const TCR_IRGN0_MASK: u64 = 0b11 << 8;
     const TCR_ORGN0_MASK: u64 = 0b11 << 10;
@@ -133,6 +135,9 @@ pub const fn validate_handoff_cpu_state(
     }
     if state.sctlr_el1 & SCTLR_M == 0 {
         return Err(HandoffCpuStateError::TranslationDisabled);
+    }
+    if state.sctlr_el1 & SCTLR_EE != 0 {
+        return Err(HandoffCpuStateError::InvalidExecutionConfiguration);
     }
     if state.tcr_el1 & TCR_T0SZ_MASK != 16
         || state.tcr_el1 & TCR_EPD0 != 0
@@ -255,6 +260,16 @@ mod tests {
         assert_eq!(
             validate_handoff_cpu_state(state),
             Err(HandoffCpuStateError::TranslationDisabled)
+        );
+    }
+
+    #[test]
+    fn rejects_big_endian_el1_data_access() {
+        let mut state = valid_handoff_state();
+        state.sctlr_el1 |= 1 << 25;
+        assert_eq!(
+            validate_handoff_cpu_state(state),
+            Err(HandoffCpuStateError::InvalidExecutionConfiguration)
         );
     }
 

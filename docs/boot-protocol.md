@@ -178,7 +178,7 @@ WBL enters at EL1 in AArch64 state:
 - x0: virtual address of BootInfo.
 - SP: 16-byte aligned bootstrap stack.
 - PSTATE.DAIF: all four exception classes masked.
-- SCTLR_EL1.M = 1; translation uses 4 KiB granules and a 48-bit VA regime.
+- SCTLR_EL1.M = 1 and SCTLR_EL1.EE = 0 (EL1 data accesses are little-endian); translation uses 4 KiB granules and a 48-bit VA regime.
 - TTBR0_EL1, TTBR1_EL1, TCR_EL1, and MAIR_EL1 describe WBL-owned initial
   page tables and memory attributes.
 - Kernel image, bootstrap stack, BootInfo, and memory map are mapped.
