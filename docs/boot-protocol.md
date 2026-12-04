@@ -166,10 +166,12 @@ The WBL-owned x86-64 GDT template contains exactly three 8-byte entries:
 a zero null descriptor, a present ring-0 executable/readable code descriptor
 with L=1 and D=0, and a present ring-0 writable data descriptor with L=0.
 Both non-null descriptors use base zero and a 4 GiB effective limit
-(limit=0xffff with G=1). The template validator rejects any changed
-descriptor bit, including privilege, access, base, limit, and reserved
-attributes. Its LGDT operand is separately checked for alignment, canonical
-address range, and exact table limit.
+(limit=0xffff with G=1). WBL allocates a dedicated page for this template,
+copies the exact 24-byte table into it, and validates the copied descriptors
+and the complete backing-page range before adding that page as a read-only
+identity mapping. The LGDT operand is checked independently for alignment,
+low-canonical address range, and exact table limit. The GDT is prepared but
+not loaded: the current UEFI path does not execute LGDT or reload CS/SS/DS/ES.
 
 Kernel MUST establish its own GDT, IDT, and page-table policy before relying
 on firmware-created descriptor state. The initial stack is temporary and

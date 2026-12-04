@@ -45,6 +45,9 @@ pub enum KernelGdtError {
     NullDescriptorNotZero,
     InvalidCodeDescriptor,
     InvalidDataDescriptor,
+    InvalidMappingAddress,
+    MappingTooSmall,
+    MappingAddressOverflow,
 }
 
 /// Validate the fixed WBL-owned GDT template before copying it to mapped memory.
@@ -57,6 +60,28 @@ pub const fn validate_kernel_gdt(gdt: &KernelGdt) -> Result<(), KernelGdtError> 
     }
     if gdt.entries[2] != KERNEL_GDT.entries[2] {
         return Err(KernelGdtError::InvalidDataDescriptor);
+    }
+    Ok(())
+}
+
+/// Validate the GDT template and the complete writable allocation that will hold it.
+pub const fn validate_kernel_gdt_mapping(
+    gdt: &KernelGdt,
+    base: u64,
+    mapped_size: u64,
+) -> Result<(), KernelGdtError> {
+    match validate_kernel_gdt(gdt) {
+        Ok(()) => {}
+        Err(error) => return Err(error),
+    }
+    if kernel_gdt_pointer(base).is_none() {
+        return Err(KernelGdtError::InvalidMappingAddress);
+    }
+    if mapped_size < core::mem::size_of::<KernelGdt>() as u64 {
+        return Err(KernelGdtError::MappingTooSmall);
+    }
+    if base.checked_add(mapped_size - 1).is_none() {
+        return Err(KernelGdtError::MappingAddressOverflow);
     }
     Ok(())
 }
@@ -640,6 +665,36 @@ mod tests {
         assert!(is_canonical_48(0xffff_8000_0000_0000));
         assert!(is_canonical_48(0xffff_ffff_ffff_ffff));
         assert!(!is_canonical_48(0xffff_7fff_ffff_ffff));
+    }
+
+    #[test]
+    fn validates_kernel_gdt_backing_mapping() {
+        assert_eq!(
+            validate_kernel_gdt_mapping(&KERNEL_GDT, 0x20_0000, 4096),
+            Ok(())
+        );
+        assert_eq!(
+            validate_kernel_gdt_mapping(&KERNEL_GDT, 0, 4096),
+            Err(KernelGdtError::InvalidMappingAddress)
+        );
+        assert_eq!(
+            validate_kernel_gdt_mapping(&KERNEL_GDT, 0x20_0000, 23),
+            Err(KernelGdtError::MappingTooSmall)
+        );
+        assert_eq!(
+            validate_kernel_gdt_mapping(&KERNEL_GDT, u64::MAX - 7, 4096),
+            Err(KernelGdtError::InvalidMappingAddress)
+        );
+        assert_eq!(
+            validate_kernel_gdt_mapping(&KERNEL_GDT, 0x20_0000, u64::MAX),
+            Err(KernelGdtError::MappingAddressOverflow)
+        );
+        let mut invalid = KERNEL_GDT;
+        invalid.entries[1] ^= 1 << 47;
+        assert_eq!(
+            validate_kernel_gdt_mapping(&invalid, 0x20_0000, 4096),
+            Err(KernelGdtError::InvalidCodeDescriptor)
+        );
     }
 
     #[test]

@@ -1120,11 +1120,12 @@ unsafe fn allocate_kernel_gdt(services: &BootServices) -> Result<u64, Status> {
             .cast::<wicofe_kernel_x86_64::KernelGdt>()
             .write(wicofe_kernel_x86_64::KERNEL_GDT);
     }
-    if wicofe_kernel_x86_64::validate_kernel_gdt(unsafe {
-        &*pointer.cast::<wicofe_kernel_x86_64::KernelGdt>()
-    })
+    if wicofe_kernel_x86_64::validate_kernel_gdt_mapping(
+        unsafe { &*pointer.cast::<wicofe_kernel_x86_64::KernelGdt>() },
+        base,
+        UEFI_PAGE_SIZE,
+    )
     .is_err()
-        || wicofe_kernel_x86_64::kernel_gdt_pointer(base).is_none()
     {
         // SAFETY: release the page if the static descriptor template fails validation.
         let _ = unsafe { release(base, 1) };
