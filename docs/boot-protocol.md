@@ -207,21 +207,28 @@ offset 120 from the register-frame base. RSP is not a duplicate field: the
 current stack position is available from the frame pointer, while the
 processor-saved old RSP/SS tail exists only on a privilege or IST stack switch.
 
-This is a layout contract only. It does not define or implement the assembly
-prologue/epilogue, a Rust handler signature, or a complete call sequence.
-Before a stub calls Rust, it must preserve the interrupted state, clear DF
-with CLD, arrange the platform ABI's required stack alignment while retaining
-the original frame pointer, and ensure the kernel target does not use the
-red zone. The original frame and return path must remain recoverable even when
-temporary alignment padding is required. These requirements are not yet
-implemented or verified by this repository.
+This is a layout contract only. The kernel cross-check target is
+`x86_64-unknown-none`. Rust documents that target's `extern "C"` as System V
+AMD64, without a red zone, and its default code generation disables MMX/SSE
+and floating-point/vector registers. The exception module records the
+16-byte pre-CALL stack alignment and provides a pure helper to calculate
+temporary downward padding for any current RSP residue. After CALL pushes the
+return address, the Rust callee observes RSP modulo 16 equal to 8. The stub
+must retain the original exception-frame pointer independently and remove
+temporary padding before restoring the saved frame. It must also execute
+CLD before entering Rust; IRETQ restores the interrupted RFLAGS, including
+the original DF state.
 
-The exception entry path must also define an explicit SIMD/FPU policy before
-calling compiled Rust code. Saving general-purpose registers alone does not
-preserve XMM, x87, or MXCSR state. Until XSAVE/FXSAVE state management or a
-strictly enforced no-SIMD handler compilation policy is implemented and
-tested, a Rust exception dispatcher is not safe to call. No exception assembly
-stub, handler, IDT load, or interrupt unmasking is introduced by this stage.
+These guarantees apply to code compiled for `x86_64-unknown-none`; the
+`x86_64-unknown-uefi` target is not the kernel exception-handler target.
+Any future target-feature opt-in, SIMD/FPU inline assembly, or separately
+compiled handler must be audited independently. The current kernel build
+baseline avoids compiler-generated SIMD/FPU instructions, so saving GPRs
+alone is sufficient for the compiler-generated integer-only handler path.
+Before introducing user mode, enabling SIMD/FPU in kernel code, or calling
+code that can use that state, the kernel must add a defined XSAVE/FXSAVE
+ownership and save/restore policy. No exception assembly stub, Rust handler,
+IDT load, or interrupt unmasking is introduced by this stage.
 
 This metadata is intended to let future assembly stubs normalize their stack
 layout; it does not implement those stubs or define a complete saved-register

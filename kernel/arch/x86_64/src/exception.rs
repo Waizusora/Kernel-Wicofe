@@ -16,6 +16,22 @@ pub const EXCEPTION_REGISTER_FRAME_SIZE: usize = EXCEPTION_SAVED_GPR_COUNT * 8;
 /// frame (vector/error-code/RIP/CS/RFLAGS and optional stack-switch tail).
 pub const EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET: usize = EXCEPTION_REGISTER_FRAME_SIZE;
 
+/// Required alignment of RSP immediately before a System V AMD64 call.
+pub const EXCEPTION_CALL_STACK_ALIGNMENT: u64 = 16;
+
+/// RSP modulo 16 at entry to a System V AMD64 callee after CALL pushes RIP.
+pub const EXCEPTION_SYSV_CALLEE_ENTRY_STACK_MOD: u64 = 8;
+
+/// Bytes to subtract from the current stack pointer to align it for a Rust
+/// `extern "C"` call under the System V AMD64 ABI.
+///
+/// The caller must retain the original exception-frame pointer separately;
+/// this padding is temporary and must be undone before restoring the frame.
+/// The returned value is in 0..16 and does not include the CALL return slot.
+pub const fn exception_call_stack_padding(stack_pointer: u64) -> u8 {
+    (stack_pointer % EXCEPTION_CALL_STACK_ALIGNMENT) as u8
+}
+
 /// General-purpose register values in the exact memory order expected after
 /// a future stub pushes registers in this order:
 /// RAX, RBX, RCX, RDX, RSI, RDI, RBP, R8, R9, R10, R11, R12, R13, R14, R15.
@@ -45,6 +61,19 @@ pub struct ExceptionStubRegisterFrame {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn call_stack_padding_aligns_all_possible_stack_residues() {
+        let mut residue = 0;
+        while residue < EXCEPTION_CALL_STACK_ALIGNMENT {
+            let stack_pointer = 0x1000 + residue;
+            let padding = exception_call_stack_padding(stack_pointer) as u64;
+            assert_eq!((stack_pointer - padding) % 16, 0);
+            assert_eq!(padding, residue);
+            residue += 1;
+        }
+        assert_eq!(EXCEPTION_SYSV_CALLEE_ENTRY_STACK_MOD, 8);
+    }
 
     #[test]
     fn register_frame_has_exact_size_and_alignment() {
