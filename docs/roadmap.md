@@ -18,13 +18,57 @@
 
 ## Milestone 2 — UEFI WBL execution path
 
+### 2A — image loading and mapping preparation
+
 - [x] Add architecture-neutral UEFI application entry point and PE/COFF build targets.
 - [x] Enumerate firmware protocols and load a kernel image from a defined filesystem.
 - [x] Implement bounds-checked ELF64 ET_EXEC validation for x86-64 and AArch64.
 - [x] Allocate a 2 MiB-aligned physical image span and copy validated PT_LOAD data.
-- [ ] Establish architecture-correct virtual mappings for ELF PT_LOAD segments.
-- [ ] Capture the final memory map and transfer control.
-- [ ] Add QEMU/OVMF boot tests for both architectures before claiming boot support.
+- [x] Plan page-aligned PT_LOAD mappings with ELF-derived permissions.
+- [x] Build and validate inactive x86_64 and AArch64 translation tables.
+- [x] Include identity mappings for the WBL image, active firmware stack, BootInfo,
+  canonical memory map, page-table pool, and dedicated bootstrap stack.
+- [x] Reserve the bootstrap-stack guard page as unmapped.
+- [x] Validate mapping coverage and required permissions for the kernel entry.
+
+### 2B — architecture transition (not implemented)
+
+- [ ] Define and implement a non-returning x86_64 transition trampoline.
+- [ ] Install the WBL-owned GDT and reload the required segment selectors.
+- [ ] Activate the validated x86_64 page-table root and switch to the bootstrap stack.
+- [ ] Define and implement a non-returning AArch64 transition trampoline.
+- [ ] Program MAIR_EL1, TCR_EL1, TTBR0_EL1/TTBR1_EL1, and SCTLR_EL1 in the
+  contractually required order, with required barriers and cache maintenance.
+- [ ] Switch to the bootstrap stack and branch to the AArch64 kernel entry.
+- [ ] Verify all trampoline instructions, literal pools, stack accesses, and
+  handoff data remain reachable across each translation-state change.
+
+### 2C — final UEFI memory-map transaction (not implemented)
+
+- [ ] Complete all allocations and release temporary resources before the final map.
+- [ ] Obtain and translate the final GetMemoryMap snapshot without allocating.
+- [ ] Validate reservations for the kernel, WBL, page tables, bootstrap stack,
+  GDT (x86_64), BootInfo, and canonical memory-map storage.
+- [ ] Call ExitBootServices with the map key from that exact snapshot.
+- [ ] Retry only on EFI_INVALID_PARAMETER by reacquiring and rebuilding the
+  final map; do not call other Boot Services between a successful GetMemoryMap
+  and its corresponding ExitBootServices attempt.
+- [ ] Ensure the successful exit path uses no firmware protocol or Boot Services call.
+
+### 2D — firmware boot validation (not implemented)
+
+- [ ] Add reproducible QEMU/OVMF x86_64 boot tests.
+- [ ] Add reproducible QEMU AArch64 UEFI boot tests.
+- [ ] Verify both architectures reach a kernel-entry test marker with the
+  documented register, stack, mapping, and interrupt state.
+- [ ] Exercise malformed ELF, invalid mappings, memory-map growth, and
+  ExitBootServices retry/failure paths.
+- [ ] Retain CI format, workspace tests, Clippy, four-target cross-checks,
+  and both UEFI PE/COFF build checks.
+
+Milestone 2 is not complete until 2B, 2C, and 2D pass. Preparing valid page
+tables is not equivalent to activating them, and a successful UEFI image build
+is not evidence of a successful firmware boot.
 
 ## Milestone 3 — kernel entry and early architecture setup
 
