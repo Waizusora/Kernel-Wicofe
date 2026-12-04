@@ -1049,13 +1049,22 @@ mod tests {
     fn rejects_invalid_idt_gate_fields() {
         let mut gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
         gate.selector = KERNEL_DATA_SELECTOR;
-        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidCodeSelector));
+        assert_eq!(
+            validate_idt_gate(gate),
+            Err(IdtGateError::InvalidCodeSelector)
+        );
         gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
         gate.attributes = 0xee;
-        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidGateAttributes));
+        assert_eq!(
+            validate_idt_gate(gate),
+            Err(IdtGateError::InvalidGateAttributes)
+        );
         gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
         gate.reserved = 1;
-        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::ReservedBitsNotZero));
+        assert_eq!(
+            validate_idt_gate(gate),
+            Err(IdtGateError::ReservedBitsNotZero)
+        );
         gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
         gate.ist = 0x80;
         assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidIstIndex));
@@ -1064,9 +1073,15 @@ mod tests {
     #[test]
     fn rejects_noncanonical_and_low_half_idt_handlers() {
         let gate = IdtGate::new(0x0000_8000_0000_0000, 0x8e, 0);
-        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::NonCanonicalHandler));
+        assert_eq!(
+            validate_idt_gate(gate),
+            Err(IdtGateError::NonCanonicalHandler)
+        );
         let gate = IdtGate::new(0x0000_0000_8000_1000, 0x8e, 0);
-        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::HandlerNotInKernelHalf));
+        assert_eq!(
+            validate_idt_gate(gate),
+            Err(IdtGateError::HandlerNotInKernelHalf)
+        );
     }
 
     #[test]
