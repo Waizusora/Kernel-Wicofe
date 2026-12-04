@@ -290,7 +290,14 @@ pub const fn validate_handoff_page_table_root(
     expected_root_physical_address: u64,
 ) -> Result<(), HandoffCpuStateError> {
     const CR3_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
-    if expected_root_physical_address & 0xfff != 0
+
+    // Root comparison is meaningful only after the complete CPU paging mode
+    // has been checked. In particular, CR4.PCIDE and reserved CR3 bits must
+    // not be silently ignored by the address-mask comparison below.
+    validate_handoff_cpu_state(state)?;
+
+    if expected_root_physical_address == 0
+        || expected_root_physical_address & 0xfff != 0
         || expected_root_physical_address & !CR3_ADDRESS_MASK != 0
     {
         return Err(HandoffCpuStateError::InvalidPageTableRoot);
@@ -704,6 +711,34 @@ mod tests {
         assert_eq!(
             validate_handoff_page_table_root(state, 0x1001),
             Err(HandoffCpuStateError::InvalidPageTableRoot)
+        );
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0),
+            Err(HandoffCpuStateError::InvalidPageTableRoot)
+        );
+    }
+
+    #[test]
+    fn root_validation_rejects_unsupported_cpu_paging_state() {
+        let mut state = valid_handoff_state();
+        state.cr4 |= 1 << 17;
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0x1000),
+            Err(HandoffCpuStateError::UnsupportedPageTableMode)
+        );
+
+        state = valid_handoff_state();
+        state.cr3 |= 1;
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0x1000),
+            Err(HandoffCpuStateError::InvalidPageTableRoot)
+        );
+
+        state = valid_handoff_state();
+        state.cr4 &= !(1 << 5);
+        assert_eq!(
+            validate_handoff_page_table_root(state, 0x1000),
+            Err(HandoffCpuStateError::PhysicalAddressExtensionsDisabled)
         );
     }
 
