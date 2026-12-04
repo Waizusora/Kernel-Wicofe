@@ -173,6 +173,12 @@ identity mapping. The LGDT operand is checked independently for alignment,
 low-canonical address range, and exact table limit. The GDT is prepared but
 not loaded: the current UEFI path does not execute LGDT or reload CS/SS/DS/ES.
 
+The architecture crate defines the 16-byte IA-32e IDT gate layout and pure
+validators for present ring-0 interrupt/trap gates, kernel-half canonical
+handler addresses, the kernel code selector, IST index, and reserved bits.
+It also validates the complete 256-entry (4 KiB) IDT backing range and its
+LIDT operand. This is descriptor preparation only: no IDT is allocated or
+loaded, no exception handler is installed, and no interrupt is unmasked.
 Kernel MUST establish its own GDT, IDT, and page-table policy before relying
 on firmware-created descriptor state. The initial stack is temporary and
 must be replaced during early initialization.

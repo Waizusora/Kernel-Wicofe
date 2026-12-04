@@ -110,6 +110,116 @@ pub const fn kernel_gdt_pointer(base: u64) -> Option<DescriptorTablePointer> {
     })
 }
 
+/// Number of architectural interrupt and exception vectors in long mode.
+pub const IDT_ENTRY_COUNT: usize = 256;
+/// Present, DPL-0, 64-bit interrupt-gate attributes.
+pub const IDT_INTERRUPT_GATE_ATTRIBUTES: u8 = 0x8e;
+/// Present, DPL-0, 64-bit trap-gate attributes.
+pub const IDT_TRAP_GATE_ATTRIBUTES: u8 = 0x8f;
+
+/// One 16-byte IA-32e IDT gate descriptor.
+#[repr(C, packed)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IdtGate {
+    pub offset_low: u16,
+    pub selector: u16,
+    pub ist: u8,
+    pub attributes: u8,
+    pub offset_middle: u16,
+    pub offset_high: u32,
+    pub reserved: u32,
+}
+
+impl IdtGate {
+    /// Construct a gate targeting the kernel code selector.
+    pub const fn new(handler: u64, attributes: u8, ist_index: u8) -> Self {
+        Self {
+            offset_low: handler as u16,
+            selector: KERNEL_CODE_SELECTOR,
+            ist: ist_index & 0x7,
+            attributes,
+            offset_middle: (handler >> 16) as u16,
+            offset_high: (handler >> 32) as u32,
+            reserved: 0,
+        }
+    }
+
+    /// Reconstruct the 64-bit handler address.
+    pub const fn handler_address(self) -> u64 {
+        self.offset_low as u64
+            | ((self.offset_middle as u64) << 16)
+            | ((self.offset_high as u64) << 32)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IdtGateError {
+    NonCanonicalHandler,
+    HandlerNotInKernelHalf,
+    InvalidCodeSelector,
+    InvalidIstIndex,
+    InvalidGateAttributes,
+    ReservedBitsNotZero,
+}
+
+/// Validate a present ring-0 64-bit interrupt or trap gate.
+pub const fn validate_idt_gate(gate: IdtGate) -> Result<(), IdtGateError> {
+    let handler = gate.handler_address();
+    if !is_canonical_48(handler) {
+        return Err(IdtGateError::NonCanonicalHandler);
+    }
+    if handler >> 47 != 1 {
+        return Err(IdtGateError::HandlerNotInKernelHalf);
+    }
+    if gate.selector != KERNEL_CODE_SELECTOR {
+        return Err(IdtGateError::InvalidCodeSelector);
+    }
+    if gate.ist & !0x7 != 0 {
+        return Err(IdtGateError::InvalidIstIndex);
+    }
+    if gate.attributes != IDT_INTERRUPT_GATE_ATTRIBUTES
+        && gate.attributes != IDT_TRAP_GATE_ATTRIBUTES
+    {
+        return Err(IdtGateError::InvalidGateAttributes);
+    }
+    if gate.reserved != 0 {
+        return Err(IdtGateError::ReservedBitsNotZero);
+    }
+    Ok(())
+}
+
+/// Packed operand format consumed by LIDT in 64-bit mode.
+#[repr(C, packed)]
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct InterruptDescriptorTablePointer {
+    pub limit: u16,
+    pub base: u64,
+}
+
+/// Validate the complete 256-entry IDT backing range and construct its LIDT operand.
+pub const fn interrupt_descriptor_table_pointer(
+    base: u64,
+    mapped_size: u64,
+) -> Option<InterruptDescriptorTablePointer> {
+    let table_size = (IDT_ENTRY_COUNT * core::mem::size_of::<IdtGate>()) as u64;
+    let last_byte = match base.checked_add(table_size - 1) {
+        Some(address) => address,
+        None => return None,
+    };
+    if base == 0
+        || base % 16 != 0
+        || mapped_size < table_size
+        || base.checked_add(mapped_size - 1).is_none()
+        || last_byte > 0x0000_7fff_ffff_ffff
+    {
+        return None;
+    }
+    Some(InterruptDescriptorTablePointer {
+        limit: (table_size - 1) as u16,
+        base,
+    })
+}
+
 /// Snapshot of the active x86_64 global descriptor table and segment selectors.
 ///
 /// This records descriptor-table metadata only; it does not prove that the
@@ -918,6 +1028,58 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn idt_gate_layout_matches_ia32e_descriptor_size() {
+        assert_eq!(core::mem::size_of::<IdtGate>(), 16);
+        assert_eq!(core::mem::align_of::<IdtGate>(), 1);
+        assert_eq!(IDT_ENTRY_COUNT * core::mem::size_of::<IdtGate>(), 4096);
+    }
+
+    #[test]
+    fn validates_kernel_interrupt_and_trap_gates() {
+        let interrupt = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
+        assert_eq!(interrupt.handler_address(), 0xffff_ffff_8000_1000);
+        assert_eq!(validate_idt_gate(interrupt), Ok(()));
+        let trap = IdtGate::new(0xffff_ffff_8000_2000, 0x8f, 7);
+        assert_eq!(trap.ist & 0x7, 7);
+        assert_eq!(validate_idt_gate(trap), Ok(()));
+    }
+
+    #[test]
+    fn rejects_invalid_idt_gate_fields() {
+        let mut gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
+        gate.selector = KERNEL_DATA_SELECTOR;
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidCodeSelector));
+        gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
+        gate.attributes = 0xee;
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidGateAttributes));
+        gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
+        gate.reserved = 1;
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::ReservedBitsNotZero));
+        gate = IdtGate::new(0xffff_ffff_8000_1000, 0x8e, 0);
+        gate.ist = 0x80;
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::InvalidIstIndex));
+    }
+
+    #[test]
+    fn rejects_noncanonical_and_low_half_idt_handlers() {
+        let gate = IdtGate::new(0x0000_8000_0000_0000, 0x8e, 0);
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::NonCanonicalHandler));
+        let gate = IdtGate::new(0x0000_0000_8000_1000, 0x8e, 0);
+        assert_eq!(validate_idt_gate(gate), Err(IdtGateError::HandlerNotInKernelHalf));
+    }
+
+    #[test]
+    fn validates_complete_idt_pointer_range() {
+        let pointer = interrupt_descriptor_table_pointer(0x20_0000, 4096).unwrap();
+        assert_eq!(pointer.limit, 4095);
+        assert_eq!(pointer.base, 0x20_0000);
+        assert!(interrupt_descriptor_table_pointer(0x20_0008, 4096).is_none());
+        assert!(interrupt_descriptor_table_pointer(0x20_0000, 4095).is_none());
+        assert!(interrupt_descriptor_table_pointer(0, 4096).is_none());
+        assert!(interrupt_descriptor_table_pointer(u64::MAX - 7, 4096).is_none());
+    }
+
     fn architecture_identifier_is_x86_64() {
         assert_eq!(ARCHITECTURE_ID, 1);
     }
