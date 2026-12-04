@@ -162,6 +162,15 @@ WBL enters in 64-bit long mode at CPL 0:
 - RIP MUST be the high-canonical linked kernel entry address.
 - No general-purpose register other than RDI carries ABI data.
 
+The WBL-owned x86-64 GDT template contains exactly three 8-byte entries:
+a zero null descriptor, a present ring-0 executable/readable code descriptor
+with L=1 and D=0, and a present ring-0 writable data descriptor with L=0.
+Both non-null descriptors use base zero and a 4 GiB effective limit
+(limit=0xffff with G=1). The template validator rejects any changed
+descriptor bit, including privilege, access, base, limit, and reserved
+attributes. Its LGDT operand is separately checked for alignment, canonical
+address range, and exact table limit.
+
 Kernel MUST establish its own GDT, IDT, and page-table policy before relying
 on firmware-created descriptor state. The initial stack is temporary and
 must be replaced during early initialization.

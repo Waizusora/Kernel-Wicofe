@@ -688,6 +688,84 @@ mod tests {
     }
 
     #[test]
+    fn kernel_gdt_code_descriptor_has_exact_long_mode_attributes() {
+        let code = KERNEL_GDT.entries[1];
+        assert_eq!(code & 0xffff, 0xffff, "code limit low");
+        assert_eq!((code >> 16) & 0xffff, 0, "code base low");
+        assert_eq!((code >> 32) & 0xff, 0, "code base middle");
+        assert_eq!((code >> 40) & 0xff, 0x9a, "present ring-0 executable code");
+        assert_eq!((code >> 48) & 0xf, 0xf, "code limit high");
+        assert_eq!((code >> 52) & 0xf, 0xa, "G=1, D=0, L=1, AVL=0");
+        assert_eq!(code >> 56, 0, "code base high");
+        assert_eq!(validate_kernel_gdt(&KERNEL_GDT), Ok(()));
+    }
+
+    #[test]
+    fn kernel_gdt_data_descriptor_has_exact_flat_ring_zero_attributes() {
+        let data = KERNEL_GDT.entries[2];
+        assert_eq!(data & 0xffff, 0xffff, "data limit low");
+        assert_eq!((data >> 16) & 0xffff, 0, "data base low");
+        assert_eq!((data >> 32) & 0xff, 0, "data base middle");
+        assert_eq!((data >> 40) & 0xff, 0x92, "present ring-0 writable data");
+        assert_eq!((data >> 48) & 0xf, 0xf, "data limit high");
+        assert_eq!((data >> 52) & 0xf, 0xc, "G=1, D=1, L=0, AVL=0");
+        assert_eq!(data >> 56, 0, "data base high");
+        assert_eq!(validate_kernel_gdt(&KERNEL_GDT), Ok(()));
+    }
+
+    #[test]
+    fn kernel_gdt_validator_rejects_each_changed_code_attribute() {
+        // P, DPL, S, executable/readable type, L, D/B, G, and base/limit
+        // bits are all part of the fixed ABI descriptor contract.
+        let changed_bits = [
+            1u32 << 47, // Present
+            1u32 << 45, // DPL
+            1u32 << 44, // Descriptor type (S)
+            1u32 << 43, // Executable type
+            1u32 << 53, // Long mode
+            1u32 << 54, // Default operand size
+            1u32 << 55, // Granularity
+            1u32 << 32, // Base
+            1u32 << 48, // Limit
+        ];
+        let mut index = 0;
+        while index < changed_bits.len() {
+            let mut gdt = KERNEL_GDT;
+            gdt.entries[1] ^= changed_bits[index] as u64;
+            assert_eq!(
+                validate_kernel_gdt(&gdt),
+                Err(KernelGdtError::InvalidCodeDescriptor)
+            );
+            index += 1;
+        }
+    }
+
+    #[test]
+    fn kernel_gdt_validator_rejects_each_changed_data_attribute() {
+        let changed_bits = [
+            1u32 << 47, // Present
+            1u32 << 45, // DPL
+            1u32 << 44, // Descriptor type (S)
+            1u32 << 41, // Writable data type
+            1u32 << 55, // Granularity
+            1u32 << 54, // Default operand size
+            1u32 << 53, // Long mode (reserved for data segment)
+            1u32 << 32, // Base
+            1u32 << 48, // Limit
+        ];
+        let mut index = 0;
+        while index < changed_bits.len() {
+            let mut gdt = KERNEL_GDT;
+            gdt.entries[2] ^= changed_bits[index] as u64;
+            assert_eq!(
+                validate_kernel_gdt(&gdt),
+                Err(KernelGdtError::InvalidDataDescriptor)
+            );
+            index += 1;
+        }
+    }
+
+    #[test]
     fn accepts_code_selector_within_gdt_bounds() {
         let state = DescriptorTableState {
             base: 0x1000,
