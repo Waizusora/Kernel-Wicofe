@@ -294,7 +294,10 @@ pub const fn validate_handoff_page_table_root(
     // Root comparison is meaningful only after the complete CPU paging mode
     // has been checked. In particular, CR4.PCIDE and reserved CR3 bits must
     // not be silently ignored by the address-mask comparison below.
-    validate_handoff_cpu_state(state)?;
+    match validate_handoff_cpu_state(state) {
+        Ok(()) => {}
+        Err(error) => return Err(error),
+    }
 
     if expected_root_physical_address == 0
         || expected_root_physical_address & 0xfff != 0
