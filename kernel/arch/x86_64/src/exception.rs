@@ -64,7 +64,7 @@ pub const EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET: usize =
 
 /// Complete fixed portion of the exception frame after all 15 GPRs are saved.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExceptionStubFrame {
     pub registers: ExceptionStubRegisterFrame,
     pub exception: crate::ExceptionStubFramePrefix,
@@ -72,7 +72,7 @@ pub struct ExceptionStubFrame {
 
 /// Complete exception frame when the processor switched stacks.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExceptionStubFrameWithStackSwitch {
     pub common: ExceptionStubFrame,
     pub stack_switch: crate::ExceptionStubStackSwitchFrame,
@@ -111,7 +111,6 @@ pub const EXCEPTION_STUB_OLD_SS_OFFSET: usize =
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn complete_exception_frame_has_exact_size_and_offsets() {
