@@ -348,3 +348,27 @@ kernel-entry state. WBL still does not activate the prepared page tables,
 program the final architecture state, switch to the bootstrap stack, perform
 the final GetMemoryMap / ExitBootServices transaction, or branch to the
 kernel. The handoff remains non-operational.
+
+
+### x86-64 complete exception frame (design contract)
+
+The architecture crate models the complete fixed portion of the future common
+exception frame as a C-layout structure. From the frame base, the 15-register
+save area occupies bytes 0–119; the normalized exception prefix starts at
+byte 120. Its fields are vector at 120, error code at 128, RIP at 136, CS at
+144, and RFLAGS at 152. The fixed frame is 160 bytes and is 8-byte aligned.
+
+When the processor changes stacks because of a CPL transition or a nonzero
+IST selection, old RSP and SS follow the fixed frame at offsets 160 and 168,
+respectively, producing a 176-byte extended frame. The extended structure is
+a distinct type: code handling a same-CPL, non-IST exception MUST NOT read
+the optional tail. The frame types and offset tests specify the expected
+memory representation only; they do not claim that a stub currently creates
+these frames or that the IDT is installed.
+
+The intended normalization sequence remains: an entry stub supplies a zero
+error-code slot for vectors without a hardware error code, preserves the
+hardware error code for vectors that have one, supplies the vector slot, and
+saves GPRs in the documented reverse-push order. The eventual assembly
+implementation MUST be checked against these byte offsets and must preserve
+the original frame pointer across temporary call-stack alignment.
