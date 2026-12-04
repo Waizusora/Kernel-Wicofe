@@ -2,8 +2,8 @@
 
 //! x86_64-specific kernel boundary and paging primitives.
 
-pub mod paging;
 pub mod exception;
+pub mod paging;
 
 /// Architecture identifier used by the WBL handoff protocol.
 pub const ARCHITECTURE_ID: u32 = 1;
