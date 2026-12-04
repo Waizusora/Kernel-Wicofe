@@ -1120,20 +1120,40 @@ mod tests {
         );
     }
 
-
     #[test]
     fn exception_stub_frame_structures_match_documented_offsets() {
         assert_eq!(core::mem::size_of::<ExceptionStubFramePrefix>(), 40);
         assert_eq!(core::mem::align_of::<ExceptionStubFramePrefix>(), 8);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, vector), EXCEPTION_FRAME_VECTOR_OFFSET);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, error_code), EXCEPTION_FRAME_ERROR_CODE_OFFSET);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, instruction_pointer), EXCEPTION_FRAME_RIP_OFFSET);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, code_segment), EXCEPTION_FRAME_CS_OFFSET);
-        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, rflags), EXCEPTION_FRAME_RFLAGS_OFFSET);
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFramePrefix, vector),
+            EXCEPTION_FRAME_VECTOR_OFFSET
+        );
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFramePrefix, error_code),
+            EXCEPTION_FRAME_ERROR_CODE_OFFSET
+        );
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFramePrefix, instruction_pointer),
+            EXCEPTION_FRAME_RIP_OFFSET
+        );
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFramePrefix, code_segment),
+            EXCEPTION_FRAME_CS_OFFSET
+        );
+        assert_eq!(
+            core::mem::offset_of!(ExceptionStubFramePrefix, rflags),
+            EXCEPTION_FRAME_RFLAGS_OFFSET
+        );
         assert_eq!(core::mem::size_of::<ExceptionStubStackSwitchFrame>(), 16);
         assert_eq!(EXCEPTION_FRAME_OLD_RSP_OFFSET, EXCEPTION_FRAME_PREFIX_SIZE);
-        assert_eq!(EXCEPTION_FRAME_OLD_SS_OFFSET, EXCEPTION_FRAME_PREFIX_SIZE + 8);
-        assert_eq!(EXCEPTION_FRAME_STACK_SWITCH_SIZE, EXCEPTION_FRAME_PREFIX_SIZE + 16);
+        assert_eq!(
+            EXCEPTION_FRAME_OLD_SS_OFFSET,
+            EXCEPTION_FRAME_PREFIX_SIZE + 8
+        );
+        assert_eq!(
+            EXCEPTION_FRAME_STACK_SWITCH_SIZE,
+            EXCEPTION_FRAME_PREFIX_SIZE + 16
+        );
     }
 
     #[test]
