@@ -31,8 +31,12 @@
 - [x] Reserve the bootstrap-stack guard page as unmapped.
 - [x] Validate mapping coverage and required permissions for the kernel entry.
 
-### 2B — architecture transition (not implemented)
+### 2B — architecture transition (in progress)
 
+- [x] Add a side-effect-free x86_64 transition-plan preflight covering the
+  kernel entry register contract, four-level page-table root address, and
+  WBL-owned GDT backing page. This validates inputs only; it does not execute
+  LGDT, load CR3, switch stacks, or transfer control.
 - [ ] Define and implement a non-returning x86_64 transition trampoline.
 - [ ] Install the WBL-owned GDT and reload the required segment selectors.
 - [ ] Activate the validated x86_64 page-table root and switch to the bootstrap stack.
