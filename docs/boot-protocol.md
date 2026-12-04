@@ -230,9 +230,14 @@ code that can use that state, the kernel must add a defined XSAVE/FXSAVE
 ownership and save/restore policy. No exception assembly stub, Rust handler,
 IDT load, or interrupt unmasking is introduced by this stage.
 
-This metadata is intended to let future assembly stubs normalize their stack
-layout; it does not implement those stubs or define a complete saved-register
-frame. It also validates the complete 256-entry (4 KiB) IDT backing range and
+The complete fixed exception frame is 160 bytes: the 120-byte GPR
+save area followed by the 40-byte normalized exception prefix. When a
+privilege or IST stack switch occurs, the optional 16-byte old-RSP/SS tail
+extends it to 176 bytes. The architecture crate publishes byte offsets for
+every saved GPR and normalized exception field, tied to the repr(C) structures
+and covered by unit tests. This metadata is intended for future assembly
+stubs; it does not implement those stubs or authorize loading the IDT. The
+crate also validates the complete 256-entry (4 KiB) IDT backing range and
 its LIDT operand. This is descriptor preparation only: no IDT is allocated or
 loaded, no exception handler is installed, and no interrupt is unmasked.
 Kernel MUST establish its own GDT, IDT, and page-table policy before relying

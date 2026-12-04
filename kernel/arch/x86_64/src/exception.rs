@@ -84,6 +84,53 @@ pub const EXCEPTION_STUB_FRAME_SIZE: usize = core::mem::size_of::<ExceptionStubF
 pub const EXCEPTION_STUB_FRAME_STACK_SWITCH_SIZE: usize =
     core::mem::size_of::<ExceptionStubFrameWithStackSwitch>();
 
+/// Absolute byte offsets of every saved GPR from the complete frame base.
+pub const EXCEPTION_STUB_R15_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r15);
+pub const EXCEPTION_STUB_R14_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r14);
+pub const EXCEPTION_STUB_R13_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r13);
+pub const EXCEPTION_STUB_R12_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r12);
+pub const EXCEPTION_STUB_R11_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r11);
+pub const EXCEPTION_STUB_R10_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r10);
+pub const EXCEPTION_STUB_R9_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r9);
+pub const EXCEPTION_STUB_R8_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, r8);
+pub const EXCEPTION_STUB_RBP_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rbp);
+pub const EXCEPTION_STUB_RDI_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rdi);
+pub const EXCEPTION_STUB_RSI_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rsi);
+pub const EXCEPTION_STUB_RDX_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rdx);
+pub const EXCEPTION_STUB_RCX_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rcx);
+pub const EXCEPTION_STUB_RBX_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rbx);
+pub const EXCEPTION_STUB_RAX_OFFSET: usize =
+    core::mem::offset_of!(ExceptionStubFrame, registers)
+        + core::mem::offset_of!(ExceptionStubRegisterFrame, rax);
+
 /// Absolute offsets from the complete frame base to normalized CPU state.
 pub const EXCEPTION_STUB_VECTOR_OFFSET: usize =
     EXCEPTION_STUB_FRAME_EXCEPTION_OFFSET + crate::EXCEPTION_FRAME_VECTOR_OFFSET;
@@ -126,6 +173,21 @@ mod tests {
         assert_eq!(EXCEPTION_STUB_RIP_OFFSET, 136);
         assert_eq!(EXCEPTION_STUB_CS_OFFSET, 144);
         assert_eq!(EXCEPTION_STUB_RFLAGS_OFFSET, 152);
+        assert_eq!(EXCEPTION_STUB_R15_OFFSET, 0);
+        assert_eq!(EXCEPTION_STUB_R14_OFFSET, 8);
+        assert_eq!(EXCEPTION_STUB_R13_OFFSET, 16);
+        assert_eq!(EXCEPTION_STUB_R12_OFFSET, 24);
+        assert_eq!(EXCEPTION_STUB_R11_OFFSET, 32);
+        assert_eq!(EXCEPTION_STUB_R10_OFFSET, 40);
+        assert_eq!(EXCEPTION_STUB_R9_OFFSET, 48);
+        assert_eq!(EXCEPTION_STUB_R8_OFFSET, 56);
+        assert_eq!(EXCEPTION_STUB_RBP_OFFSET, 64);
+        assert_eq!(EXCEPTION_STUB_RDI_OFFSET, 72);
+        assert_eq!(EXCEPTION_STUB_RSI_OFFSET, 80);
+        assert_eq!(EXCEPTION_STUB_RDX_OFFSET, 88);
+        assert_eq!(EXCEPTION_STUB_RCX_OFFSET, 96);
+        assert_eq!(EXCEPTION_STUB_RBX_OFFSET, 104);
+        assert_eq!(EXCEPTION_STUB_RAX_OFFSET, 112);
     }
 
     #[test]
