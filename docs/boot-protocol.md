@@ -180,8 +180,21 @@ The gate constructor preserves the supplied IST byte so malformed reserved
 bits remain detectable instead of being silently masked. A separate exception
 metadata helper identifies the vectors for which the processor pushes an
 error-code slot: 8, 10–14, 17, 21, 29, and 30. Vector 29 denotes #VC on
-processors implementing it. Vectors outside 0–31 are not exceptions. This
-metadata is intended to let future assembly stubs normalize their stack
+processors implementing it. Vectors outside 0–31 are not exceptions.
+
+The architecture crate also specifies the common exception-stub frame prefix:
+64-bit vector, normalized 64-bit error-code slot, RIP, CS, and RFLAGS at byte
+offsets 0, 8, 16, 24, and 32. Stubs for vectors without a hardware error code
+must synthesize a zero slot; vectors with a hardware error code must preserve
+the CPU-provided value. The prefix is 40 bytes. When the CPU switches stacks
+because CPL changes or the gate uses a nonzero IST index, the processor also
+pushes old RSP and SS, extending the normalized frame to 56 bytes. The layout
+helper reports whether that tail exists; consumers MUST NOT read it when the
+helper reports no stack switch. These definitions do not implement assembly
+stubs, save general-purpose registers, establish call-stack alignment, or
+authorize loading the IDT.
+
+This metadata is intended to let future assembly stubs normalize their stack
 layout; it does not implement those stubs or define a complete saved-register
 frame. It also validates the complete 256-entry (4 KiB) IDT backing range and
 its LIDT operand. This is descriptor preparation only: no IDT is allocated or

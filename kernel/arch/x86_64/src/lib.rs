@@ -136,6 +136,79 @@ pub const fn exception_vector_has_error_code(vector: u8) -> Option<bool> {
     }
 }
 
+/// Byte offsets in the normalized exception-stub frame, relative to its base.
+pub const EXCEPTION_FRAME_VECTOR_OFFSET: usize = 0;
+pub const EXCEPTION_FRAME_ERROR_CODE_OFFSET: usize = 8;
+pub const EXCEPTION_FRAME_RIP_OFFSET: usize = 16;
+pub const EXCEPTION_FRAME_CS_OFFSET: usize = 24;
+pub const EXCEPTION_FRAME_RFLAGS_OFFSET: usize = 32;
+pub const EXCEPTION_FRAME_OLD_RSP_OFFSET: usize = 40;
+pub const EXCEPTION_FRAME_OLD_SS_OFFSET: usize = 48;
+pub const EXCEPTION_FRAME_PREFIX_SIZE: usize = 40;
+pub const EXCEPTION_FRAME_STACK_SWITCH_SIZE: usize = 56;
+
+/// Fixed prefix produced by a future common exception stub.
+///
+/// The stub must push a vector and a normalized error-code slot before
+/// entering common code. The CPU-provided instruction frame follows them.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExceptionStubFramePrefix {
+    pub vector: u64,
+    pub error_code: u64,
+    pub instruction_pointer: u64,
+    pub code_segment: u64,
+    pub rflags: u64,
+}
+
+/// Optional tail present when the CPU switched stacks for the exception.
+///
+/// This occurs on a privilege-level transition or when the IDT gate selects
+/// a nonzero IST stack. The fields are not present in the prefix-only case.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExceptionStubStackSwitchFrame {
+    pub stack_pointer: u64,
+    pub stack_segment: u64,
+}
+
+/// Describes the normalized stack shape expected by a common exception stub.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExceptionStubFrameLayout {
+    pub has_error_code: bool,
+    pub has_stack_switch_tail: bool,
+    pub size: usize,
+}
+
+/// Calculate the common-stub frame shape for an exception vector.
+///
+/// The interrupted CS value is pushed by the processor. In long mode,
+/// the CPU also pushes old RSP and SS when CPL changes or a nonzero IST stack
+/// is selected by the IDT gate. IST index is the gate's three-bit field.
+pub const fn exception_stub_frame_layout(
+    vector: u8,
+    interrupted_cs: u16,
+    ist_index: u8,
+) -> Option<ExceptionStubFrameLayout> {
+    let has_error_code = match exception_vector_has_error_code(vector) {
+        Some(value) => value,
+        None => return None,
+    };
+    if ist_index > 7 {
+        return None;
+    }
+    let has_stack_switch_tail = (interrupted_cs & 0x3) != 0 || ist_index != 0;
+    Some(ExceptionStubFrameLayout {
+        has_error_code,
+        has_stack_switch_tail,
+        size: if has_stack_switch_tail {
+            EXCEPTION_FRAME_STACK_SWITCH_SIZE
+        } else {
+            EXCEPTION_FRAME_PREFIX_SIZE
+        },
+    })
+}
+
 /// One 16-byte IA-32e IDT gate descriptor.
 #[repr(C, packed)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1045,6 +1118,48 @@ mod tests {
             validate_descriptor_table_state(state),
             Err(DescriptorTableStateError::DataDescriptorOutsideTable)
         );
+    }
+
+
+    #[test]
+    fn exception_stub_frame_structures_match_documented_offsets() {
+        assert_eq!(core::mem::size_of::<ExceptionStubFramePrefix>(), 40);
+        assert_eq!(core::mem::align_of::<ExceptionStubFramePrefix>(), 8);
+        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, vector), EXCEPTION_FRAME_VECTOR_OFFSET);
+        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, error_code), EXCEPTION_FRAME_ERROR_CODE_OFFSET);
+        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, instruction_pointer), EXCEPTION_FRAME_RIP_OFFSET);
+        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, code_segment), EXCEPTION_FRAME_CS_OFFSET);
+        assert_eq!(core::mem::offset_of!(ExceptionStubFramePrefix, rflags), EXCEPTION_FRAME_RFLAGS_OFFSET);
+        assert_eq!(core::mem::size_of::<ExceptionStubStackSwitchFrame>(), 16);
+        assert_eq!(EXCEPTION_FRAME_OLD_RSP_OFFSET, EXCEPTION_FRAME_PREFIX_SIZE);
+        assert_eq!(EXCEPTION_FRAME_OLD_SS_OFFSET, EXCEPTION_FRAME_PREFIX_SIZE + 8);
+        assert_eq!(EXCEPTION_FRAME_STACK_SWITCH_SIZE, EXCEPTION_FRAME_PREFIX_SIZE + 16);
+    }
+
+    #[test]
+    fn exception_stub_layout_handles_error_codes_and_stack_switches() {
+        let no_error_same_privilege = exception_stub_frame_layout(3, 0x08, 0).unwrap();
+        assert!(!no_error_same_privilege.has_error_code);
+        assert!(!no_error_same_privilege.has_stack_switch_tail);
+        assert_eq!(no_error_same_privilege.size, 40);
+
+        let error_same_privilege = exception_stub_frame_layout(14, 0x08, 0).unwrap();
+        assert!(error_same_privilege.has_error_code);
+        assert!(!error_same_privilege.has_stack_switch_tail);
+        assert_eq!(error_same_privilege.size, 40);
+
+        let no_error_privilege_change = exception_stub_frame_layout(3, 0x1b, 0).unwrap();
+        assert!(!no_error_privilege_change.has_error_code);
+        assert!(no_error_privilege_change.has_stack_switch_tail);
+        assert_eq!(no_error_privilege_change.size, 56);
+
+        let error_ist_switch = exception_stub_frame_layout(14, 0x08, 1).unwrap();
+        assert!(error_ist_switch.has_error_code);
+        assert!(error_ist_switch.has_stack_switch_tail);
+        assert_eq!(error_ist_switch.size, 56);
+
+        assert_eq!(exception_stub_frame_layout(32, 0x08, 0), None);
+        assert_eq!(exception_stub_frame_layout(14, 0x08, 8), None);
     }
 
     #[test]
