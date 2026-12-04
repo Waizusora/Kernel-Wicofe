@@ -194,6 +194,35 @@ helper reports no stack switch. These definitions do not implement assembly
 stubs, save general-purpose registers, establish call-stack alignment, or
 authorize loading the IDT.
 
+
+### x86-64 exception register-save frame (design contract)
+
+The architecture crate defines a 120-byte, 8-byte-aligned general-purpose
+register frame for a future common exception stub. It contains all 15
+general-purpose registers except RSP. Its memory order is R15, R14, R13, R12,
+R11, R10, R9, R8, RBP, RDI, RSI, RDX, RCX, RBX, RAX; this corresponds to
+pushing RAX through R15 in the reverse order documented by the type. The
+normalized exception frame begins immediately after this register area, at
+offset 120 from the register-frame base. RSP is not a duplicate field: the
+current stack position is available from the frame pointer, while the
+processor-saved old RSP/SS tail exists only on a privilege or IST stack switch.
+
+This is a layout contract only. It does not define or implement the assembly
+prologue/epilogue, a Rust handler signature, or a complete call sequence.
+Before a stub calls Rust, it must preserve the interrupted state, clear DF
+with CLD, arrange the platform ABI's required stack alignment while retaining
+the original frame pointer, and ensure the kernel target does not use the
+red zone. The original frame and return path must remain recoverable even when
+temporary alignment padding is required. These requirements are not yet
+implemented or verified by this repository.
+
+The exception entry path must also define an explicit SIMD/FPU policy before
+calling compiled Rust code. Saving general-purpose registers alone does not
+preserve XMM, x87, or MXCSR state. Until XSAVE/FXSAVE state management or a
+strictly enforced no-SIMD handler compilation policy is implemented and
+tested, a Rust exception dispatcher is not safe to call. No exception assembly
+stub, handler, IDT load, or interrupt unmasking is introduced by this stage.
+
 This metadata is intended to let future assembly stubs normalize their stack
 layout; it does not implement those stubs or define a complete saved-register
 frame. It also validates the complete 256-entry (4 KiB) IDT backing range and

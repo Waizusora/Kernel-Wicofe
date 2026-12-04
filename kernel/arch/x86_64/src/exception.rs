@@ -1,0 +1,77 @@
+//! Declarative x86_64 exception register-save frame contract.
+//!
+//! This module defines the memory layout expected from a future common
+//! exception entry stub. It does not contain executable assembly or a Rust
+//! exception dispatcher.
+
+/// Number of 64-bit general-purpose registers saved by the common stub.
+/// RSP is excluded because the active stack pointer is represented by the
+/// frame location and, on a stack switch, by the CPU-pushed old-RSP tail.
+pub const EXCEPTION_SAVED_GPR_COUNT: usize = 15;
+
+/// Size of the complete general-purpose register save area in bytes.
+pub const EXCEPTION_REGISTER_FRAME_SIZE: usize = EXCEPTION_SAVED_GPR_COUNT * 8;
+
+/// Offset from the saved-register frame base to the normalized exception
+/// frame (vector/error-code/RIP/CS/RFLAGS and optional stack-switch tail).
+pub const EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET: usize =
+    EXCEPTION_REGISTER_FRAME_SIZE;
+
+/// General-purpose register values in the exact memory order expected after
+/// a future stub pushes registers in this order:
+/// RAX, RBX, RCX, RDX, RSI, RDI, RBP, R8, R9, R10, R11, R12, R13, R14, R15.
+///
+/// Since the x86 stack grows downward, the resulting frame starts with R15
+/// and ends with RAX. RSP is intentionally not duplicated here.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ExceptionStubRegisterFrame {
+    pub r15: u64,
+    pub r14: u64,
+    pub r13: u64,
+    pub r12: u64,
+    pub r11: u64,
+    pub r10: u64,
+    pub r9: u64,
+    pub r8: u64,
+    pub rbp: u64,
+    pub rdi: u64,
+    pub rsi: u64,
+    pub rdx: u64,
+    pub rcx: u64,
+    pub rbx: u64,
+    pub rax: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn register_frame_has_exact_size_and_alignment() {
+        assert_eq!(core::mem::size_of::<ExceptionStubRegisterFrame>(), 120);
+        assert_eq!(core::mem::align_of::<ExceptionStubRegisterFrame>(), 8);
+        assert_eq!(EXCEPTION_SAVED_GPR_COUNT, 15);
+        assert_eq!(EXCEPTION_REGISTER_FRAME_SIZE, 120);
+        assert_eq!(EXCEPTION_FRAME_FROM_REGISTER_FRAME_OFFSET, 120);
+    }
+
+    #[test]
+    fn register_frame_offsets_match_reverse_push_order() {
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r15), 0);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r14), 8);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r13), 16);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r12), 24);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r11), 32);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r10), 40);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r9), 48);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, r8), 56);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rbp), 64);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rdi), 72);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rsi), 80);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rdx), 88);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rcx), 96);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rbx), 104);
+        assert_eq!(core::mem::offset_of!(ExceptionStubRegisterFrame, rax), 112);
+    }
+}
