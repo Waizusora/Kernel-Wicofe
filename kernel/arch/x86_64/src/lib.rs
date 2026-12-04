@@ -168,7 +168,7 @@ pub const fn validate_idt_gate(gate: IdtGate) -> Result<(), IdtGateError> {
     if !is_canonical_48(handler) {
         return Err(IdtGateError::NonCanonicalHandler);
     }
-    if handler >> 47 != 1 {
+    if (handler >> 47) & 1 != 1 {
         return Err(IdtGateError::HandlerNotInKernelHalf);
     }
     if gate.selector != KERNEL_CODE_SELECTOR {
