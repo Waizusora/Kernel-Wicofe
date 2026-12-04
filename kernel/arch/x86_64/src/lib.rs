@@ -663,6 +663,51 @@ pub const fn validate_kernel_entry_state(
     Ok(())
 }
 
+
+/// Complete, side-effect-free preflight description for the x86_64 WBL handoff.
+///
+/// This validates the register contract together with the physical page-table
+/// root and the WBL-owned GDT backing page. It does not load CR3, execute LGDT,
+/// change segment selectors, or transfer control.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KernelTransitionPlan {
+    pub entry: KernelEntryState,
+    pub page_table_root: u64,
+    pub gdt_base: u64,
+    pub gdt_mapped_size: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KernelTransitionPlanError {
+    InvalidEntry(KernelEntryStateError),
+    InvalidPageTableRoot,
+    InvalidGdt(KernelGdtError),
+}
+
+/// Validate every address and descriptor input required by the x86_64 trampoline.
+pub const fn validate_kernel_transition_plan(
+    plan: KernelTransitionPlan,
+) -> Result<(), KernelTransitionPlanError> {
+    if let Err(error) = validate_kernel_entry_state(plan.entry) {
+        return Err(KernelTransitionPlanError::InvalidEntry(error));
+    }
+
+    const CR3_ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
+    if plan.page_table_root == 0
+        || plan.page_table_root & 0xfff != 0
+        || plan.page_table_root & !CR3_ADDRESS_MASK != 0
+    {
+        return Err(KernelTransitionPlanError::InvalidPageTableRoot);
+    }
+
+    if let Err(error) =
+        validate_kernel_gdt_mapping(&KERNEL_GDT, plan.gdt_base, plan.gdt_mapped_size)
+    {
+        return Err(KernelTransitionPlanError::InvalidGdt(error));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -775,6 +820,59 @@ mod tests {
         assert_eq!(
             validate_kernel_entry_state(valid_kernel_entry_state()),
             Ok(())
+        );
+    }
+
+    fn valid_kernel_transition_plan() -> KernelTransitionPlan {
+        KernelTransitionPlan {
+            entry: valid_kernel_entry_state(),
+            page_table_root: 0x1000,
+            gdt_base: 0x2000,
+            gdt_mapped_size: 0x1000,
+        }
+    }
+
+    #[test]
+    fn accepts_complete_kernel_transition_plan() {
+        assert_eq!(
+            validate_kernel_transition_plan(valid_kernel_transition_plan()),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_transition_page_table_root() {
+        let mut plan = valid_kernel_transition_plan();
+        plan.page_table_root = 0;
+        assert_eq!(
+            validate_kernel_transition_plan(plan),
+            Err(KernelTransitionPlanError::InvalidPageTableRoot)
+        );
+        plan = valid_kernel_transition_plan();
+        plan.page_table_root += 1;
+        assert_eq!(
+            validate_kernel_transition_plan(plan),
+            Err(KernelTransitionPlanError::InvalidPageTableRoot)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_transition_gdt_backing() {
+        let mut plan = valid_kernel_transition_plan();
+        plan.gdt_base = 0;
+        assert_eq!(
+            validate_kernel_transition_plan(plan),
+            Err(KernelTransitionPlanError::InvalidGdt(
+                KernelGdtError::InvalidMappingAddress
+            ))
+        );
+        plan = valid_kernel_transition_plan();
+        plan.gdt_mapped_size = 8;
+        assert_eq!(
+            validate_kernel_transition_plan(plan),
+            Err(KernelTransitionPlanError::InvalidGdt(
+                KernelGdtError::MappingTooSmall
+            ))
         );
     }
 
