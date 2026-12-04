@@ -1028,7 +1028,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn idt_gate_layout_matches_ia32e_descriptor_size() {
         assert_eq!(core::mem::size_of::<IdtGate>(), 16);
         assert_eq!(core::mem::align_of::<IdtGate>(), 1);
@@ -1087,14 +1086,17 @@ mod tests {
     #[test]
     fn validates_complete_idt_pointer_range() {
         let pointer = interrupt_descriptor_table_pointer(0x20_0000, 4096).unwrap();
-        assert_eq!(pointer.limit, 4095);
-        assert_eq!(pointer.base, 0x20_0000);
+        let limit = pointer.limit;
+        let base = pointer.base;
+        assert_eq!(limit, 4095);
+        assert_eq!(base, 0x20_0000);
         assert!(interrupt_descriptor_table_pointer(0x20_0008, 4096).is_none());
         assert!(interrupt_descriptor_table_pointer(0x20_0000, 4095).is_none());
         assert!(interrupt_descriptor_table_pointer(0, 4096).is_none());
         assert!(interrupt_descriptor_table_pointer(u64::MAX - 7, 4096).is_none());
     }
 
+    #[test]
     fn architecture_identifier_is_x86_64() {
         assert_eq!(ARCHITECTURE_ID, 1);
     }
