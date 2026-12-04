@@ -663,7 +663,6 @@ pub const fn validate_kernel_entry_state(
     Ok(())
 }
 
-
 /// Complete, side-effect-free preflight description for the x86_64 WBL handoff.
 ///
 /// This validates the register contract together with the physical page-table
@@ -684,7 +683,8 @@ pub enum KernelTransitionPlanError {
     InvalidGdt(KernelGdtError),
 }
 
-/// Validate every address and descriptor input required by the x86_64 trampoline.
+/// Validate every address and descriptor input required by the x86_64
+/// trampoline.
 pub const fn validate_kernel_transition_plan(
     plan: KernelTransitionPlan,
 ) -> Result<(), KernelTransitionPlanError> {
