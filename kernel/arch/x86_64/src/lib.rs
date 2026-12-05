@@ -708,6 +708,103 @@ pub const fn validate_kernel_transition_plan(
     Ok(())
 }
 
+/// Stable byte offsets consumed by the x86_64 transition assembly.
+pub const TRANSITION_CONTEXT_GDT_POINTER_OFFSET: usize = 0;
+pub const TRANSITION_CONTEXT_PAGE_TABLE_ROOT_OFFSET: usize = 16;
+pub const TRANSITION_CONTEXT_STACK_POINTER_OFFSET: usize = 24;
+pub const TRANSITION_CONTEXT_INSTRUCTION_POINTER_OFFSET: usize = 32;
+pub const TRANSITION_CONTEXT_BOOT_INFO_OFFSET: usize = 40;
+pub const TRANSITION_CONTEXT_RFLAGS_OFFSET: usize = 48;
+pub const TRANSITION_CONTEXT_CODE_SELECTOR_OFFSET: usize = 56;
+pub const TRANSITION_CONTEXT_DATA_SELECTOR_OFFSET: usize = 58;
+pub const TRANSITION_CONTEXT_SIZE: usize = 64;
+
+/// Fixed-layout input block for the future non-returning x86_64 trampoline.
+///
+/// The first ten bytes are the packed LGDT operand. Six explicit padding
+/// bytes place every subsequent 64-bit field at an eight-byte boundary.
+/// The block and every referenced object must remain identity-mapped until
+/// the trampoline has loaded the new CR3 and stopped reading this block.
+#[repr(C, align(8))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KernelTransitionContext {
+    pub gdt_pointer: DescriptorTablePointer,
+    reserved_alignment: [u8; 6],
+    pub page_table_root: u64,
+    pub stack_pointer: u64,
+    pub instruction_pointer: u64,
+    pub boot_info: u64,
+    pub rflags: u64,
+    pub code_selector: u16,
+    pub data_selector: u16,
+    reserved_tail: u32,
+}
+
+impl KernelTransitionContext {
+    /// Build the assembly input block only after the complete plan is valid.
+    pub const fn from_plan(
+        plan: KernelTransitionPlan,
+    ) -> Result<Self, KernelTransitionPlanError> {
+        if let Err(error) = validate_kernel_transition_plan(plan) {
+            return Err(error);
+        }
+        let gdt_pointer = match kernel_gdt_pointer(plan.gdt_base) {
+            Some(pointer) => pointer,
+            None => {
+                return Err(KernelTransitionPlanError::InvalidGdt(
+                    KernelGdtError::InvalidMappingAddress,
+                ));
+            }
+        };
+        Ok(Self {
+            gdt_pointer,
+            reserved_alignment: [0; 6],
+            page_table_root: plan.page_table_root,
+            stack_pointer: plan.entry.stack_pointer,
+            instruction_pointer: plan.entry.instruction_pointer,
+            boot_info: plan.entry.boot_info,
+            rflags: plan.entry.rflags,
+            code_selector: plan.entry.cs,
+            data_selector: plan.entry.ss,
+            reserved_tail: 0,
+        })
+    }
+}
+
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, gdt_pointer)
+        == TRANSITION_CONTEXT_GDT_POINTER_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, page_table_root)
+        == TRANSITION_CONTEXT_PAGE_TABLE_ROOT_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, stack_pointer)
+        == TRANSITION_CONTEXT_STACK_POINTER_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, instruction_pointer)
+        == TRANSITION_CONTEXT_INSTRUCTION_POINTER_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, boot_info)
+        == TRANSITION_CONTEXT_BOOT_INFO_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, rflags) == TRANSITION_CONTEXT_RFLAGS_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, code_selector)
+        == TRANSITION_CONTEXT_CODE_SELECTOR_OFFSET
+);
+const _: () = assert!(
+    core::mem::offset_of!(KernelTransitionContext, data_selector)
+        == TRANSITION_CONTEXT_DATA_SELECTOR_OFFSET
+);
+const _: () = assert!(core::mem::size_of::<KernelTransitionContext>() == TRANSITION_CONTEXT_SIZE);
+const _: () = assert!(core::mem::align_of::<KernelTransitionContext>() == 8);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -837,6 +934,44 @@ mod tests {
         assert_eq!(
             validate_kernel_transition_plan(valid_kernel_transition_plan()),
             Ok(())
+        );
+    }
+
+    #[test]
+    fn transition_context_has_stable_assembly_layout() {
+        let context = KernelTransitionContext::from_plan(valid_kernel_transition_plan()).unwrap();
+        assert_eq!(core::mem::size_of::<KernelTransitionContext>(), 64);
+        assert_eq!(core::mem::align_of::<KernelTransitionContext>(), 8);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, gdt_pointer), 0);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, page_table_root), 16);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, stack_pointer), 24);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, instruction_pointer), 32);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, boot_info), 40);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, rflags), 48);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, code_selector), 56);
+        assert_eq!(core::mem::offset_of!(KernelTransitionContext, data_selector), 58);
+        let limit = unsafe { core::ptr::addr_of!(context.gdt_pointer.limit).read_unaligned() };
+        let base = unsafe { core::ptr::addr_of!(context.gdt_pointer.base).read_unaligned() };
+        assert_eq!(limit, 23);
+        assert_eq!(base, 0x2000);
+        assert_eq!(context.page_table_root, 0x1000);
+        assert_eq!(context.stack_pointer, 0x90000);
+        assert_eq!(context.instruction_pointer, 0xffff_ffff_8000_1000);
+        assert_eq!(context.boot_info, 0x80000);
+        assert_eq!(context.rflags, 0x2);
+        assert_eq!(context.code_selector, KERNEL_CODE_SELECTOR);
+        assert_eq!(context.data_selector, KERNEL_DATA_SELECTOR);
+    }
+
+    #[test]
+    fn transition_context_rejects_invalid_plan() {
+        let mut plan = valid_kernel_transition_plan();
+        plan.gdt_base = 0;
+        assert_eq!(
+            KernelTransitionContext::from_plan(plan),
+            Err(KernelTransitionPlanError::InvalidGdt(
+                KernelGdtError::InvalidMappingAddress
+            ))
         );
     }
 
