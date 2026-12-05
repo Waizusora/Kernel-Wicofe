@@ -742,9 +742,7 @@ pub struct KernelTransitionContext {
 
 impl KernelTransitionContext {
     /// Build the assembly input block only after the complete plan is valid.
-    pub const fn from_plan(
-        plan: KernelTransitionPlan,
-    ) -> Result<Self, KernelTransitionPlanError> {
+    pub const fn from_plan(plan: KernelTransitionPlan) -> Result<Self, KernelTransitionPlanError> {
         if let Err(error) = validate_kernel_transition_plan(plan) {
             return Err(error);
         }
@@ -942,14 +940,35 @@ mod tests {
         let context = KernelTransitionContext::from_plan(valid_kernel_transition_plan()).unwrap();
         assert_eq!(core::mem::size_of::<KernelTransitionContext>(), 64);
         assert_eq!(core::mem::align_of::<KernelTransitionContext>(), 8);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, gdt_pointer), 0);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, page_table_root), 16);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, stack_pointer), 24);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, instruction_pointer), 32);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, boot_info), 40);
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, gdt_pointer),
+            0
+        );
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, page_table_root),
+            16
+        );
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, stack_pointer),
+            24
+        );
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, instruction_pointer),
+            32
+        );
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, boot_info),
+            40
+        );
         assert_eq!(core::mem::offset_of!(KernelTransitionContext, rflags), 48);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, code_selector), 56);
-        assert_eq!(core::mem::offset_of!(KernelTransitionContext, data_selector), 58);
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, code_selector),
+            56
+        );
+        assert_eq!(
+            core::mem::offset_of!(KernelTransitionContext, data_selector),
+            58
+        );
         let limit = unsafe { core::ptr::addr_of!(context.gdt_pointer.limit).read_unaligned() };
         let base = unsafe { core::ptr::addr_of!(context.gdt_pointer.base).read_unaligned() };
         assert_eq!(limit, 23);
