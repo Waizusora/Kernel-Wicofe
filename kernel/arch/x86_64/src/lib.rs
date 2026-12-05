@@ -726,10 +726,10 @@ pub const TRANSITION_CONTEXT_SIZE: usize = 64;
 /// The block and every referenced object must remain identity-mapped until
 /// the trampoline has loaded the new CR3 and stopped reading this block.
 #[repr(C, align(8))]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy)]
 pub struct KernelTransitionContext {
     pub gdt_pointer: DescriptorTablePointer,
-    reserved_alignment: [u8; 6],
+    _reserved_alignment: [u8; 6],
     pub page_table_root: u64,
     pub stack_pointer: u64,
     pub instruction_pointer: u64,
@@ -737,7 +737,7 @@ pub struct KernelTransitionContext {
     pub rflags: u64,
     pub code_selector: u16,
     pub data_selector: u16,
-    reserved_tail: u32,
+    _reserved_tail: u32,
 }
 
 impl KernelTransitionContext {
@@ -758,7 +758,7 @@ impl KernelTransitionContext {
         };
         Ok(Self {
             gdt_pointer,
-            reserved_alignment: [0; 6],
+            _reserved_alignment: [0; 6],
             page_table_root: plan.page_table_root,
             stack_pointer: plan.entry.stack_pointer,
             instruction_pointer: plan.entry.instruction_pointer,
@@ -766,7 +766,7 @@ impl KernelTransitionContext {
             rflags: plan.entry.rflags,
             code_selector: plan.entry.cs,
             data_selector: plan.entry.ss,
-            reserved_tail: 0,
+            _reserved_tail: 0,
         })
     }
 }
@@ -967,12 +967,12 @@ mod tests {
     fn transition_context_rejects_invalid_plan() {
         let mut plan = valid_kernel_transition_plan();
         plan.gdt_base = 0;
-        assert_eq!(
+        assert!(matches!(
             KernelTransitionContext::from_plan(plan),
             Err(KernelTransitionPlanError::InvalidGdt(
                 KernelGdtError::InvalidMappingAddress
             ))
-        );
+        ));
     }
 
     #[test]
