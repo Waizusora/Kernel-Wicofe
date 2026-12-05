@@ -173,6 +173,32 @@ identity mapping. The LGDT operand is checked independently for alignment,
 low-canonical address range, and exact table limit. The GDT is prepared but
 not loaded: the current UEFI path does not execute LGDT or reload CS/SS/DS/ES.
 
+The x86-64 architecture crate defines a 64-byte, 8-byte-aligned
+`KernelTransitionContext` as the fixed input block for the future
+non-returning trampoline. Its byte layout is:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 10 | packed LGDT operand (limit, then base) |
+| 10 | 6 | zeroed alignment padding |
+| 16 | 8 | page-table root physical address for CR3 |
+| 24 | 8 | bootstrap stack pointer |
+| 32 | 8 | kernel entry instruction pointer |
+| 40 | 8 | BootInfo virtual address |
+| 48 | 8 | RFLAGS value (IF and DF clear) |
+| 56 | 2 | kernel code selector |
+| 58 | 2 | kernel data selector |
+| 60 | 4 | zeroed reserved tail |
+
+Compile-time offset/size assertions and host unit tests bind this layout to
+its published constants. The context constructor accepts only a validated
+transition plan and initializes all reserved bytes to zero. The context,
+trampoline code, GDT, current firmware stack, new bootstrap stack, page-table
+pool, kernel entry, and BootInfo must remain reachable through the identity
+mappings until the trampoline no longer needs their old-address references.
+This data structure does not implement or execute the trampoline and does not
+authorize changing CR3 or the active stack.
+
 The architecture crate defines the 16-byte IA-32e IDT gate layout and pure
 validators for present ring-0 interrupt/trap gates, kernel-half canonical
 handler addresses, the kernel code selector, IST index, and reserved bits.
