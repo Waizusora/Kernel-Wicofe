@@ -37,6 +37,10 @@
   kernel entry register contract, four-level page-table root address, and
   WBL-owned GDT backing page. This validates inputs only; it does not execute
   LGDT, load CR3, switch stacks, or transfer control.
+- [x] Freeze and test the 64-byte x86_64 trampoline context layout,
+  including the packed LGDT operand, page-table root, stack, entry, BootInfo,
+  RFLAGS, and selectors. This is an ABI data contract only; no trampoline
+  instructions are executed.
 - [ ] Define and implement a non-returning x86_64 transition trampoline.
 - [ ] Install the WBL-owned GDT and reload the required segment selectors.
 - [ ] Activate the validated x86_64 page-table root and switch to the bootstrap stack.
